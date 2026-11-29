@@ -1,5 +1,8 @@
 package rs.pametnakupovina.backend.shoppinglist;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -10,6 +13,7 @@ import rs.pametnakupovina.backend.matching.ProductNameNormalizer;
 import rs.pametnakupovina.backend.matching.VariantWord;
 import rs.pametnakupovina.backend.product.CatalogMemo;
 
+import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -18,6 +22,12 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
 
 @Repository
 public class StoreShoppingOfferRepository {
@@ -1623,6 +1633,120 @@ public class StoreShoppingOfferRepository {
                             ) AS price
             """);
 
+    /** {@code sql} from the first mark, included, to the second, left out. */
+    static String between(String sql, String from, String to) {
+        int start = sql.indexOf(from);
+        int end = to == null ? sql.length() : sql.indexOf(to, start);
+        if (start < 0 || end < start || sql.indexOf(from, start + 1) >= 0) {
+            throw new IllegalStateException("The plan's query lost its mark " + from);
+        }
+        return sql.substring(start, end);
+    }
+
+    /** A CTE list's text without the comma after its last CTE. */
+    private static String lastCte(String ctes) {
+        String text = ctes.stripTrailing();
+        if (!text.endsWith("),")) {
+            throw new IllegalStateException("The plan's query lost the end of a CTE");
+        }
+        return text.substring(0, text.length() - 1);
+    }
+
+    private static final String CANDIDATE_ROW_END = "-- Every price a candidate has in the newest lists";
+
+    /**
+     * The first half of {@link #OFFERS_FROM_FACTS_SQL}, the same text, in one
+     * statement: every candidate of every line with its ranks, the shops
+     * priced, the products shoppers said a shop lacks, and which shop prices
+     * which. The shop's price and the line's best offer are then picked in
+     * Java ({@link PlanOfferChooser}). The shops are worked out once, as in
+     * the query, and handed to the answer ({@link #CHOSEN_OFFERS_SQL}).
+     */
+    static final String CANDIDATES_FROM_FACTS_SQL = lastCte(
+            OFFERS_FROM_FACTS_SQL.substring(0, OFFERS_FROM_FACTS_SQL.indexOf(CANDIDATE_ROW_END))) + """
+
+                        SELECT 'CANDIDATE' AS kind,
+                               candidate_row.item_id,
+                               candidate_row.retailer_id,
+                               candidate_row.retailer_product_id,
+                               candidate_row.package_size,
+                               candidate_row.package_unit,
+                               candidate_row.packages,
+                               candidate_row.target_amount,
+                               candidate_row.kind_rank,
+                               candidate_row.uncommon_rank,
+                               candidate_row.wanted_rank,
+                               candidate_row.loose_rank,
+                               candidate_row.oversize_rank,
+                               candidate_row.size_rank,
+                               candidate_row.pack_weight,
+                               candidate_row.bought_rank,
+                               candidate_row.typical_price,
+                               NULL::BIGINT AS store_id,
+                               NULL::BIGINT AS pricing_store_id,
+                               NULL::TEXT AS format_name_key,
+                               NULL::TEXT AS format_code_key
+                        FROM candidate_row
+                        UNION ALL
+                        SELECT 'SHOP', NULL, pricing_store.retailer_id, NULL, NULL, NULL, NULL, NULL,
+                               NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                               pricing_store.store_id, NULL,
+                               pricing_store.format_name_key, pricing_store.format_code_key
+                        FROM pricing_store
+                        UNION ALL
+                        SELECT 'MISSING', NULL, NULL, missing_in_store.retailer_product_id, NULL, NULL, NULL, NULL,
+                               NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                               missing_in_store.store_id, NULL, NULL, NULL
+                        FROM missing_in_store
+                        UNION ALL
+                        SELECT 'REQUESTED', NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                               NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+                               requested_store.store_id, requested_store.pricing_store_id, NULL, NULL
+                        FROM requested_store
+                        """;
+
+    /**
+     * The second half of the offer query, the same text, over the shops and
+     * the offers chosen in Java: every line in every shop, with or without
+     * an offer, in the same columns, sums and order.
+     */
+    static final String CHOSEN_OFFERS_SQL = """
+                        WITH requested_store AS MATERIALIZED (
+                            SELECT *
+                            FROM UNNEST(
+                                CAST(:requestedStoreIds AS BIGINT[]),
+                                CAST(:requestedPricingIds AS BIGINT[])
+                            ) AS requested(store_id, pricing_store_id)
+                        ),
+                        pricing_store AS MATERIALIZED (
+                            SELECT *
+                            FROM UNNEST(CAST(:pricingStoreIds AS BIGINT[])) AS priced_shop(store_id)
+                        ),
+                        best_offer AS MATERIALIZED (
+                            SELECT *
+                            FROM UNNEST(
+                                CAST(:chosenStoreIds AS BIGINT[]),
+                                CAST(:chosenItemIds AS BIGINT[]),
+                                CAST(:chosenProductIds AS BIGINT[]),
+                                CAST(:chosenUsual AS BOOLEAN[]),
+                                CAST(:chosenWantedRanks AS INTEGER[]),
+                                CAST(:chosenPriceDates AS DATE[]),
+                                CAST(:chosenRegular AS NUMERIC[]),
+                                CAST(:chosenDiscounted AS NUMERIC[]),
+                                CAST(:chosenEffective AS NUMERIC[]),
+                                CAST(:chosenScopes AS TEXT[]),
+                                CAST(:chosenPackages AS NUMERIC[]),
+                                CAST(:chosenPackageSizes AS NUMERIC[]),
+                                CAST(:chosenPackageUnits AS TEXT[]),
+                                CAST(:chosenTargets AS NUMERIC[])
+                            ) AS chosen(
+                                store_id, item_id, retailer_product_id, usual_choice, wanted_rank,
+                                price_date, regular_price, discounted_price, effective_price,
+                                price_scope, packages, package_size, package_unit, target_amount
+                            )
+                        ),
+                        """ + between(OFFERS_SQL, "priced AS MATERIALIZED (", null);
+
     /** {@code sql} with what lies between the two marks, both included, replaced. */
     static String swap(String sql, String from, String to, String replacement) {
         int start = sql.indexOf(from);
@@ -1687,6 +1811,33 @@ public class StoreShoppingOfferRepository {
     private final MarketRepository markets;
     private final ProductNameNormalizer normalizer;
     private final PlanFacts planFacts;
+    private final PlanPriceCatalog priceCatalog;
+    private final CatalogMode catalogMode;
+    // One comparison at a time, beside the plans; more are dropped, not queued.
+    private final ThreadPoolExecutor shadow = new ThreadPoolExecutor(
+            1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2), runnable -> {
+                Thread thread = new Thread(runnable, "plan-catalog-shadow");
+                thread.setDaemon(true);
+                return thread;
+            });
+
+    private static final Logger log = LoggerFactory.getLogger(StoreShoppingOfferRepository.class);
+
+    /**
+     * Who picks each shop's price and each line's best offer while the price
+     * tables are fresh (V172): {@code off} the offer query, as before;
+     * {@code shadow} the query, and the price catalog in memory beside it,
+     * whose answer is only compared and logged; {@code on} the catalog.
+     * Until its catalog is loaded, and whenever the tables are stale, the
+     * query answers.
+     */
+    enum CatalogMode {
+        OFF, SHADOW, ON;
+
+        static CatalogMode of(String value) {
+            return valueOf(value.trim().toUpperCase(java.util.Locale.ROOT));
+        }
+    }
 
     public StoreShoppingOfferRepository(
             JdbcClient jdbcClient,
@@ -1694,7 +1845,9 @@ public class StoreShoppingOfferRepository {
             KindTaxonomy kinds,
             MarketRepository markets,
             ProductNameNormalizer normalizer,
-            PlanFacts planFacts
+            PlanFacts planFacts,
+            PlanPriceCatalog priceCatalog,
+            @Value("${plan-catalog.mode:off}") String catalogMode
     ) {
         this.jdbcClient = jdbcClient;
         this.memo = memo;
@@ -1702,6 +1855,8 @@ public class StoreShoppingOfferRepository {
         this.markets = markets;
         this.normalizer = normalizer;
         this.planFacts = planFacts;
+        this.priceCatalog = priceCatalog;
+        this.catalogMode = CatalogMode.of(catalogMode);
     }
 
     /**
@@ -1900,6 +2055,38 @@ public class StoreShoppingOfferRepository {
             Long[] boughtFamilyIds,
             Map<Long, List<VariantWord>> variants
     ) {
+        Map<String, Object> params = offerParams(
+                itemIds, storeIds, asOfDate, includeUnlocated, boughtFamilyIds, variants);
+
+        PlanFacts.Stamp stamp = planFacts.freshStamp(asOfDate);
+        PlanPriceCatalog.Snapshot catalog = stamp != null && catalogMode != CatalogMode.OFF
+                ? priceCatalog.snapshotFor(stamp) : null;
+        if (catalog != null && catalogMode == CatalogMode.ON) {
+            try {
+                return offersFromCatalog(params, catalog);
+            } catch (RuntimeException failure) {
+                log.error("Plan offers from the price catalog failed, the query answers", failure);
+            }
+        }
+        long started = System.nanoTime();
+        List<StoreItemOffer> offers = jdbcClient.sql(stamp != null ? OFFERS_FROM_FACTS_SQL : OFFERS_SQL)
+                .params(params)
+                .query(ROW_MAPPER)
+                .list();
+        if (catalog != null && catalogMode == CatalogMode.SHADOW) {
+            compareInShadow(params, catalog, offers, (System.nanoTime() - started) / 1_000_000);
+        }
+        return offers;
+    }
+
+    private static Map<String, Object> offerParams(
+            List<Long> itemIds,
+            List<Long> storeIds,
+            LocalDate asOfDate,
+            boolean includeUnlocated,
+            Long[] boughtFamilyIds,
+            Map<Long, List<VariantWord>> variants
+    ) {
         List<Long> variantItemIds = new ArrayList<>();
         List<String> variantCodes = new ArrayList<>();
         List<String> variantValues = new ArrayList<>();
@@ -1908,17 +2095,201 @@ public class StoreShoppingOfferRepository {
             variantCodes.add(variant.attributeCode());
             variantValues.add(variant.value());
         }));
-        return jdbcClient.sql(planFacts.freshFor(asOfDate) ? OFFERS_FROM_FACTS_SQL : OFFERS_SQL)
-                .param("asOfDate", asOfDate)
-                .param("itemIds", itemIds)
-                .param("storeIds", storeIds)
-                .param("includeUnlocated", includeUnlocated)
-                .param("boughtFamilyIds", boughtFamilyIds)
-                .param("variantItemIds", variantItemIds.toArray(Long[]::new))
-                .param("variantCodes", variantCodes.toArray(String[]::new))
-                .param("variantValues", variantValues.toArray(String[]::new))
+        Map<String, Object> params = new HashMap<>();
+        params.put("asOfDate", asOfDate);
+        params.put("itemIds", itemIds);
+        params.put("storeIds", storeIds);
+        params.put("includeUnlocated", includeUnlocated);
+        params.put("boughtFamilyIds", boughtFamilyIds);
+        params.put("variantItemIds", variantItemIds.toArray(Long[]::new));
+        params.put("variantCodes", variantCodes.toArray(String[]::new));
+        params.put("variantValues", variantValues.toArray(String[]::new));
+        return params;
+    }
+
+    /** The query's offers and the catalog's, for the same lines in the same shops. */
+    record BothWays(List<StoreItemOffer> fromQuery, List<StoreItemOffer> fromCatalog) {
+    }
+
+    /**
+     * Prices a whole list both ways, past the memory of offers: for the
+     * tests and for comparing on a copy of the database. The tables must be
+     * fresh for the day; the catalog is loaded from them now.
+     */
+    BothWays bothWays(Long listId, List<Long> storeIds, LocalDate asOfDate, boolean includeUnlocated) {
+        if (planFacts.freshStamp(asOfDate) == null) {
+            throw new IllegalStateException("The plan's price tables are not fresh for " + asOfDate);
+        }
+        Market market = markets.forShoppingList(listId);
+        List<PlanItem> items = planItems(listId);
+        Map<Long, List<VariantWord>> variants = new HashMap<>();
+        for (PlanItem item : items) {
+            List<VariantWord> named = variantsNamed(market, item.variantWords());
+            if (!named.isEmpty()) {
+                variants.put(item.id(), named);
+            }
+        }
+        Map<String, Object> params = offerParams(
+                items.stream().map(PlanItem::id).toList(), storeIds.stream().sorted().toList(),
+                asOfDate, includeUnlocated, boughtFamilyIds(listId), variants);
+        List<StoreItemOffer> fromQuery = jdbcClient.sql(OFFERS_FROM_FACTS_SQL)
+                .params(params)
                 .query(ROW_MAPPER)
                 .list();
+        return new BothWays(fromQuery, offersFromCatalog(params, priceCatalog.load()));
+    }
+
+    /**
+     * The same offers, with each shop's price and each line's best offer
+     * picked in Java from the price catalog: candidates and shops from the
+     * same text of the query, the answer's columns from its last part.
+     */
+    List<StoreItemOffer> offersFromCatalog(Map<String, Object> params, PlanPriceCatalog.Snapshot catalog) {
+        long started = System.nanoTime();
+        List<PlanOfferChooser.Candidate> candidates = new ArrayList<>();
+        List<PlanOfferChooser.PricingStore> stores = new ArrayList<>();
+        Set<PlanOfferChooser.Missing> missing = new java.util.HashSet<>();
+        List<Long> requestedStoreIds = new ArrayList<>();
+        List<Long> requestedPricingIds = new ArrayList<>();
+        jdbcClient.sql(CANDIDATES_FROM_FACTS_SQL)
+                .params(params)
+                .query(resultSet -> {
+                    switch (resultSet.getString("kind")) {
+                        case "CANDIDATE" -> candidates.add(new PlanOfferChooser.Candidate(
+                                resultSet.getLong("item_id"),
+                                resultSet.getLong("retailer_id"),
+                                resultSet.getLong("retailer_product_id"),
+                                resultSet.getBigDecimal("package_size"),
+                                resultSet.getString("package_unit"),
+                                resultSet.getBigDecimal("packages"),
+                                resultSet.getBigDecimal("target_amount"),
+                                resultSet.getObject("kind_rank", Integer.class),
+                                resultSet.getObject("uncommon_rank", Integer.class),
+                                resultSet.getObject("wanted_rank", Integer.class),
+                                resultSet.getObject("loose_rank", Integer.class),
+                                resultSet.getObject("oversize_rank", Integer.class),
+                                resultSet.getObject("size_rank", Integer.class),
+                                resultSet.getBigDecimal("pack_weight"),
+                                resultSet.getObject("bought_rank", Integer.class),
+                                resultSet.getBigDecimal("typical_price")));
+                        case "SHOP" -> stores.add(new PlanOfferChooser.PricingStore(
+                                resultSet.getLong("store_id"),
+                                resultSet.getLong("retailer_id"),
+                                resultSet.getString("format_name_key"),
+                                resultSet.getString("format_code_key")));
+                        case "MISSING" -> missing.add(new PlanOfferChooser.Missing(
+                                resultSet.getLong("store_id"),
+                                resultSet.getLong("retailer_product_id")));
+                        default -> {
+                            requestedStoreIds.add(resultSet.getLong("store_id"));
+                            requestedPricingIds.add(resultSet.getLong("pricing_store_id"));
+                        }
+                    }
+                });
+        long shopsAt = System.nanoTime();
+        List<PlanOfferChooser.Chosen> chosen = PlanOfferChooser.choose(candidates, stores, missing, catalog);
+        long chosenAt = System.nanoTime();
+
+        Map<String, Object> answer = new HashMap<>(params);
+        answer.put("requestedStoreIds", requestedStoreIds.toArray(Long[]::new));
+        answer.put("requestedPricingIds", requestedPricingIds.toArray(Long[]::new));
+        answer.put("pricingStoreIds", stores.stream().map(PlanOfferChooser.PricingStore::storeId).toArray(Long[]::new));
+        answer.put("chosenStoreIds", column(chosen, PlanOfferChooser.Chosen::storeId, Long[]::new));
+        answer.put("chosenItemIds", column(chosen, offer -> offer.candidate().itemId(), Long[]::new));
+        answer.put("chosenProductIds", column(chosen, offer -> offer.candidate().retailerProductId(), Long[]::new));
+        answer.put("chosenUsual", column(chosen, PlanOfferChooser.Chosen::usualChoice, Boolean[]::new));
+        answer.put("chosenWantedRanks", column(chosen, offer -> offer.candidate().wantedRank(), Integer[]::new));
+        answer.put("chosenPriceDates", column(chosen, offer -> offer.price().priceDate().toString(), String[]::new));
+        answer.put("chosenRegular", column(chosen, offer -> text(offer.price().regularPrice()), String[]::new));
+        answer.put("chosenDiscounted", column(chosen, offer -> text(offer.price().discountedPrice()), String[]::new));
+        answer.put("chosenEffective", column(chosen, offer -> text(offer.price().effectivePrice()), String[]::new));
+        answer.put("chosenScopes", column(chosen, offer -> offer.price().priceScope(), String[]::new));
+        answer.put("chosenPackages", column(chosen, offer -> text(offer.candidate().packages()), String[]::new));
+        answer.put("chosenPackageSizes", column(chosen, offer -> text(offer.candidate().packageSize()), String[]::new));
+        answer.put("chosenPackageUnits", column(chosen, offer -> offer.candidate().packageUnit(), String[]::new));
+        answer.put("chosenTargets", column(chosen, offer -> text(offer.candidate().targetAmount()), String[]::new));
+        List<StoreItemOffer> offers = jdbcClient.sql(CHOSEN_OFFERS_SQL)
+                .params(answer)
+                .query(ROW_MAPPER)
+                .list();
+        long doneAt = System.nanoTime();
+        lastSteps.set(String.format(java.util.Locale.ROOT,
+                "candidates and shops %d ms (%d rows, %d shops), choice %d ms, answer %d ms (%d chosen)",
+                (shopsAt - started) / 1_000_000, candidates.size(), stores.size(),
+                (chosenAt - shopsAt) / 1_000_000, (doneAt - chosenAt) / 1_000_000, chosen.size()));
+        return offers;
+    }
+
+    /** Where the catalog way spent its time, last on this thread: for the shadow's log. */
+    private static final ThreadLocal<String> lastSteps = new ThreadLocal<>();
+
+    private static <T> T[] column(
+            List<PlanOfferChooser.Chosen> chosen,
+            Function<PlanOfferChooser.Chosen, T> value,
+            java.util.function.IntFunction<T[]> array
+    ) {
+        T[] values = array.apply(chosen.size());
+        for (int index = 0; index < values.length; index++) {
+            values[index] = value.apply(chosen.get(index));
+        }
+        return values;
+    }
+
+    /** A NUMERIC as its own digits and scale, so SQL sums it as the query does. */
+    private static String text(BigDecimal value) {
+        return value == null ? null : value.toPlainString();
+    }
+
+    /**
+     * Works the same offers out from the catalog beside the plan, and logs
+     * whether they are the same and how long each way took. The plan does
+     * not wait for it.
+     */
+    private void compareInShadow(
+            Map<String, Object> params,
+            PlanPriceCatalog.Snapshot catalog,
+            List<StoreItemOffer> fromQuery,
+            long queryMs
+    ) {
+        try {
+            shadow.execute(() -> {
+                try {
+                    long started = System.nanoTime();
+                    List<StoreItemOffer> fromCatalog = offersFromCatalog(params, catalog);
+                    long catalogMs = (System.nanoTime() - started) / 1_000_000;
+                    String difference = firstDifference(fromQuery, fromCatalog);
+                    if (difference == null) {
+                        log.info("Plan catalog shadow: same {} offers, query {} ms, catalog {} ms [{}]",
+                                fromQuery.size(), queryMs, catalogMs, lastSteps.get());
+                    } else {
+                        log.warn("Plan catalog shadow: DIFFERENT offers ({} vs {}), query {} ms, catalog {} ms [{}]: {}",
+                                fromQuery.size(), fromCatalog.size(), queryMs, catalogMs, lastSteps.get(), difference);
+                    }
+                } catch (RuntimeException failure) {
+                    log.warn("Plan catalog shadow failed", failure);
+                }
+            });
+        } catch (RejectedExecutionException busy) {
+            // A comparison is still running: this plan is not compared.
+        }
+    }
+
+    /** Where two answers part, by ids and prices only; null when they are the same. */
+    static String firstDifference(List<StoreItemOffer> expected, List<StoreItemOffer> actual) {
+        for (int index = 0; index < Math.max(expected.size(), actual.size()); index++) {
+            StoreItemOffer left = index < expected.size() ? expected.get(index) : null;
+            StoreItemOffer right = index < actual.size() ? actual.get(index) : null;
+            if (!Objects.equals(left, right)) {
+                return "row " + index + ": " + describe(left) + " vs " + describe(right);
+            }
+        }
+        return null;
+    }
+
+    private static String describe(StoreItemOffer offer) {
+        return offer == null ? "none" : "store " + offer.storeId() + " item " + offer.itemId()
+                + " product " + offer.retailerProductId() + " price " + offer.effectivePrice()
+                + " total " + offer.lineTotal() + " usual " + offer.usualChoice();
     }
 
     /**

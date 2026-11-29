@@ -142,6 +142,22 @@ class PlanFactsTest {
                 .single();
     }
 
+    /** Another shop of the same chain and format, with no prices of its own. */
+    private long sameFormatShop(long shop, String externalCode) {
+        return jdbcClient.sql("""
+                        INSERT INTO app.store (retailer_id, store_format_id, external_code, name, address, city, active)
+                        SELECT retailer_id, store_format_id, ?, 'Facts ' || ?, 'Test adresa', 'Beograd', TRUE
+                        FROM app.store
+                        WHERE id = ?
+                        RETURNING id
+                        """)
+                .param(externalCode)
+                .param(externalCode)
+                .param(shop)
+                .query(Long.class)
+                .single();
+    }
+
     /** A price the shop itself reported, which no current offer of the shop replaces. */
     private void ownOldPrice(long shop, String productName, String price) {
         jdbcClient.sql("""
@@ -203,6 +219,15 @@ class PlanFactsTest {
         assertThat(planFacts.freshFor(PRICE_DATE)).isTrue();
         assertThat(planFacts.freshFor(PRICE_DATE.plusDays(1))).isFalse();
         assertThat(offers(list.id(), shop)).isEqualTo(worked);
+        // The price catalog in memory picks the same prices and offers (faza 2).
+        sameFromTheCatalog(list.id(), shop, worked);
+        // Two more shops of the format, without prices of their own: one of
+        // them is priced and the other takes its offers, in both ways.
+        List<Long> shops = List.of(shop, sameFormatShop(shop, "FACTS-2"), sameFormatShop(shop, "FACTS-3"));
+        StoreShoppingOfferRepository.BothWays three =
+                offerRepository.bothWays(list.id(), shops, PRICE_DATE, true);
+        assertThat(three.fromQuery()).hasSize(18);
+        assertThat(three.fromCatalog()).isEqualTo(three.fromQuery());
 
         // A price changed after the build, here by hand as a fix on the
         // server would be: the tables are stale, and the plan reads the new
@@ -222,6 +247,7 @@ class PlanFactsTest {
         planFacts.build(PRICE_DATE);
         assertThat(planFacts.freshFor(PRICE_DATE)).isTrue();
         assertThat(offers(list.id(), shop)).isEqualTo(changed);
+        sameFromTheCatalog(list.id(), shop, changed);
 
         // A change that is undone leaves them fresh.
         jdbcClient.sql("""
@@ -235,6 +261,32 @@ class PlanFactsTest {
                         """)
                 .update();
         assertThat(planFacts.freshFor(PRICE_DATE)).isTrue();
+    }
+
+    private void sameFromTheCatalog(long listId, long shop, List<StoreItemOffer> expected) {
+        StoreShoppingOfferRepository.BothWays both =
+                offerRepository.bothWays(listId, List.of(shop), PRICE_DATE, true);
+        assertThat(both.fromQuery()).isEqualTo(expected);
+        assertThat(both.fromCatalog()).isEqualTo(expected);
+    }
+
+    @Test
+    void theCatalogWayReadsTheSameTextOfTheQuery() {
+        String live = StoreShoppingOfferRepository.OFFERS_SQL;
+        String facts = StoreShoppingOfferRepository.OFFERS_FROM_FACTS_SQL;
+        String candidates = StoreShoppingOfferRepository.CANDIDATES_FROM_FACTS_SQL;
+        assertThat(facts).startsWith(candidates.substring(0, candidates.indexOf("candidate_row AS MATERIALIZED (")));
+        assertThat(candidates).doesNotContain("price_source AS", "store_price AS", "best_offer AS", "plan_price_source");
+        assertThat(candidates)
+                .contains("missing_in_store AS MATERIALIZED (", "requested_store AS MATERIALIZED (",
+                        "pricing_store AS MATERIALIZED (", "'SHOP'", "'MISSING'", "'REQUESTED'");
+        String chosen = StoreShoppingOfferRepository.CHOSEN_OFFERS_SQL;
+        // The shops come from the first statement: worked out once, as in the query.
+        assertThat(chosen).contains("UNNEST(")
+                .doesNotContain("candidate_row", "price_source AS", "store_price AS",
+                        "app.store_price_format_mapping", "app.price_observation");
+        String tail = live.substring(live.indexOf("priced AS MATERIALIZED ("));
+        assertThat(chosen).endsWith(tail);
     }
 
     @Test
