@@ -11,7 +11,9 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Objects;
 
@@ -58,6 +60,36 @@ public class PlanFacts {
             return false;
         }
         return asOfDate.equals(freshDate());
+    }
+
+    /** Which build of the tables a plan reads: the day they are for and when they were made. */
+    public record Stamp(LocalDate asOfDate, Instant builtAt) {
+    }
+
+    /**
+     * The build a plan for this day may read, in one look at the database;
+     * null when the tables are not fresh for it. The price catalog in memory
+     * ({@link PlanPriceCatalog}) is a copy of exactly one build.
+     */
+    public Stamp freshStamp(LocalDate asOfDate) {
+        if (!enabled || asOfDate == null) {
+            return null;
+        }
+        try {
+            List<Stamp> stamps = jdbcClient.sql("""
+                            SELECT build.as_of_date, build.built_at
+                            FROM app.plan_fact_build AS build
+                            WHERE build.as_of_date = app.fresh_plan_facts_date()
+                            """)
+                    .query((resultSet, rowNumber) -> new Stamp(
+                            resultSet.getObject("as_of_date", LocalDate.class),
+                            resultSet.getObject("built_at", OffsetDateTime.class).toInstant()))
+                    .list();
+            return stamps.isEmpty() || !asOfDate.equals(stamps.getFirst().asOfDate()) ? null : stamps.getFirst();
+        } catch (DataAccessException failure) {
+            log.warn("Plan facts unreadable, the plan works its prices out itself: {}", failure.getMessage());
+            return null;
+        }
     }
 
     /** The day the tables are for, while no price changed since; null otherwise. */
