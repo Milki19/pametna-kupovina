@@ -4,6 +4,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -50,10 +51,17 @@ public class PlanPriceCatalog {
     ) {
     }
 
-    /** The prices of one build, by product. */
-    public record Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices) {
+    /**
+     * The prices of one build, by product; and every product, when the plan
+     * finds its candidates in Java ({@link PlanCandidateFinder}), else null.
+     */
+    public record Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices, PlanProducts products) {
 
         private static final Price[] NONE = new Price[0];
+
+        public Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices) {
+            this(stamp, byProduct, prices, null);
+        }
 
         public Price[] pricesOf(long retailerProductId) {
             return byProduct.getOrDefault(retailerProductId, NONE);
@@ -70,8 +78,15 @@ public class PlanPriceCatalog {
     private final AtomicBoolean loading = new AtomicBoolean();
     private volatile Snapshot snapshot;
 
-    public PlanPriceCatalog(JdbcClient jdbcClient, PlatformTransactionManager transactionManager) {
+    private final boolean withProducts;
+
+    public PlanPriceCatalog(
+            JdbcClient jdbcClient,
+            PlatformTransactionManager transactionManager,
+            @Value("${plan-catalog.java-candidates:false}") boolean withProducts
+    ) {
         this.jdbcClient = jdbcClient;
+        this.withProducts = withProducts;
         this.repeatableRead = new TransactionTemplate(transactionManager);
         // The build row and the table are read in the same state of the database.
         this.repeatableRead.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
@@ -87,7 +102,7 @@ public class PlanPriceCatalog {
             return null;
         }
         Snapshot current = snapshot;
-        if (current != null && current.stamp().equals(stamp)) {
+        if (current != null && sameCopy(current.stamp(), stamp)) {
             return current;
         }
         if (loading.compareAndSet(false, true)) {
@@ -104,15 +119,26 @@ public class PlanPriceCatalog {
         return null;
     }
 
+    /**
+     * Whether a copy serves a plan: of the same build, and, where it holds
+     * the products too, with none of them changed since.
+     */
+    private boolean sameCopy(PlanFacts.Stamp copy, PlanFacts.Stamp wanted) {
+        return copy.asOfDate().equals(wanted.asOfDate()) && copy.builtAt().equals(wanted.builtAt())
+                && (!withProducts || copy.productChanges() == wanted.productChanges());
+    }
+
     /** Loads the newest build now; the copy that stands until then stays in use. */
     Snapshot load() {
         long started = System.nanoTime();
         Snapshot loaded = repeatableRead.execute(status -> {
             List<PlanFacts.Stamp> stamps = jdbcClient.sql(
-                            "SELECT as_of_date, built_at FROM app.plan_fact_build")
+                            "SELECT as_of_date, built_at, app.plan_product_changes() AS product_changes"
+                                    + " FROM app.plan_fact_build")
                     .query((resultSet, rowNumber) -> new PlanFacts.Stamp(
                             resultSet.getObject("as_of_date", LocalDate.class),
-                            resultSet.getObject("built_at", OffsetDateTime.class).toInstant()))
+                            resultSet.getObject("built_at", OffsetDateTime.class).toInstant(),
+                            resultSet.getLong("product_changes")))
                     .list();
             if (stamps.isEmpty()) {
                 return null;
@@ -146,15 +172,36 @@ public class PlanPriceCatalog {
                     });
             Map<Long, Price[]> byProduct = new HashMap<>(rows.size() * 2);
             rows.forEach((productId, prices) -> byProduct.put(productId, prices.toArray(Price[]::new)));
-            return new Snapshot(stamps.getFirst(), Map.copyOf(byProduct), count[0]);
+            return new Snapshot(stamps.getFirst(), Map.copyOf(byProduct), count[0],
+                    withProducts ? PlanProducts.load(jdbcClient) : null);
         });
         if (loaded != null) {
             snapshot = loaded;
-            log.info("Plan price catalog loaded for {} (built {}): {} prices of {} products in {} ms",
-                    loaded.stamp().asOfDate(), loaded.stamp().builtAt(), loaded.prices(),
-                    loaded.byProduct().size(), (System.nanoTime() - started) / 1_000_000);
+            log.info("Plan price catalog loaded for {} (built {}, product changes {}): {} prices of {} products, {} in {} ms",
+                    loaded.stamp().asOfDate(), loaded.stamp().builtAt(), loaded.stamp().productChanges(),
+                    loaded.prices(), loaded.byProduct().size(),
+                    loaded.products() == null ? "no products" : loaded.products().size() + " products in all",
+                    (System.nanoTime() - started) / 1_000_000);
+            if (loaded.products() != null) {
+                Runtime runtime = Runtime.getRuntime();
+                log.info("Plan catalog heap after loading: {} MB used of {} MB",
+                        (runtime.totalMemory() - runtime.freeMemory()) >> 20, runtime.maxMemory() >> 20);
+            }
         }
+        foldProductChanges();
         return loaded;
+    }
+
+    /**
+     * Folds the rows counting product changes into their total (V174), which
+     * leaves the count as it is: the table stays small.
+     */
+    private void foldProductChanges() {
+        try {
+            jdbcClient.sql("SELECT app.fold_plan_product_changes()").query(Long.class).single();
+        } catch (RuntimeException failure) {
+            log.warn("Plan product changes not folded: {}", failure.getMessage());
+        }
     }
 
     /** The copy in use, whatever build it is of; for the logs and the tests. */

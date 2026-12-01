@@ -62,8 +62,12 @@ public class PlanFacts {
         return asOfDate.equals(freshDate());
     }
 
-    /** Which build of the tables a plan reads: the day they are for and when they were made. */
-    public record Stamp(LocalDate asOfDate, Instant builtAt) {
+    /**
+     * Which build of the tables a plan reads: the day they are for and when
+     * they were made; and how many times the products the plan's catalog
+     * holds have changed (V174).
+     */
+    public record Stamp(LocalDate asOfDate, Instant builtAt, long productChanges) {
     }
 
     /**
@@ -77,13 +81,15 @@ public class PlanFacts {
         }
         try {
             List<Stamp> stamps = jdbcClient.sql("""
-                            SELECT build.as_of_date, build.built_at
+                            SELECT build.as_of_date, build.built_at,
+                                   app.plan_product_changes() AS product_changes
                             FROM app.plan_fact_build AS build
                             WHERE build.as_of_date = app.fresh_plan_facts_date()
                             """)
                     .query((resultSet, rowNumber) -> new Stamp(
                             resultSet.getObject("as_of_date", LocalDate.class),
-                            resultSet.getObject("built_at", OffsetDateTime.class).toInstant()))
+                            resultSet.getObject("built_at", OffsetDateTime.class).toInstant(),
+                            resultSet.getLong("product_changes")))
                     .list();
             return stamps.isEmpty() || !asOfDate.equals(stamps.getFirst().asOfDate()) ? null : stamps.getFirst();
         } catch (DataAccessException failure) {

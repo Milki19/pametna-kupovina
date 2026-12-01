@@ -16,6 +16,7 @@ import rs.pametnakupovina.backend.product.CatalogMemo;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -1706,6 +1707,32 @@ public class StoreShoppingOfferRepository {
                         """;
 
     /**
+     * The shops priced, the products shoppers said a shop lacks, and which
+     * shop prices which, from the same text as {@link #CANDIDATES_FROM_FACTS_SQL},
+     * for candidates found in Java ({@link PlanCandidateFinder}). The
+     * candidates' CTEs are there but not read, so not run.
+     */
+    static final String SHOPS_FROM_FACTS_SQL = CANDIDATES_FROM_FACTS_SQL.substring(
+            0, CANDIDATES_FROM_FACTS_SQL.indexOf("SELECT 'CANDIDATE' AS kind,")) + """
+                        SELECT 'SHOP' AS kind,
+                               pricing_store.retailer_id,
+                               NULL::BIGINT AS retailer_product_id,
+                               pricing_store.store_id,
+                               NULL::BIGINT AS pricing_store_id,
+                               pricing_store.format_name_key,
+                               pricing_store.format_code_key
+                        FROM pricing_store
+                        UNION ALL
+                        SELECT 'MISSING', NULL, missing_in_store.retailer_product_id,
+                               missing_in_store.store_id, NULL, NULL, NULL
+                        FROM missing_in_store
+                        UNION ALL
+                        SELECT 'REQUESTED', NULL, NULL,
+                               requested_store.store_id, requested_store.pricing_store_id, NULL, NULL
+                        FROM requested_store
+                        """;
+
+    /**
      * The second half of the offer query, the same text, over the shops and
      * the offers chosen in Java: every line in every shop, with or without
      * an offer, in the same columns, sums and order.
@@ -1813,6 +1840,7 @@ public class StoreShoppingOfferRepository {
     private final PlanFacts planFacts;
     private final PlanPriceCatalog priceCatalog;
     private final CatalogMode catalogMode;
+    private final boolean checkCandidates;
     // One comparison at a time, beside the plans; more are dropped, not queued.
     private final ThreadPoolExecutor shadow = new ThreadPoolExecutor(
             1, 1, 0, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(2), runnable -> {
@@ -1847,7 +1875,8 @@ public class StoreShoppingOfferRepository {
             ProductNameNormalizer normalizer,
             PlanFacts planFacts,
             PlanPriceCatalog priceCatalog,
-            @Value("${plan-catalog.mode:off}") String catalogMode
+            @Value("${plan-catalog.mode:off}") String catalogMode,
+            @Value("${plan-catalog.check-candidates:false}") boolean checkCandidates
     ) {
         this.jdbcClient = jdbcClient;
         this.memo = memo;
@@ -1857,6 +1886,7 @@ public class StoreShoppingOfferRepository {
         this.planFacts = planFacts;
         this.priceCatalog = priceCatalog;
         this.catalogMode = CatalogMode.of(catalogMode);
+        this.checkCandidates = checkCandidates;
     }
 
     /**
@@ -2057,6 +2087,12 @@ public class StoreShoppingOfferRepository {
     ) {
         Map<String, Object> params = offerParams(
                 itemIds, storeIds, asOfDate, includeUnlocated, boughtFamilyIds, variants);
+        if (checkCandidates) {
+            String difference = candidateDifference(params, PlanProducts.load(jdbcClient));
+            if (difference != null) {
+                throw new IllegalStateException("Plan candidates differ: " + difference);
+            }
+        }
 
         PlanFacts.Stamp stamp = planFacts.freshStamp(asOfDate);
         PlanPriceCatalog.Snapshot catalog = stamp != null && catalogMode != CatalogMode.OFF
@@ -2151,27 +2187,12 @@ public class StoreShoppingOfferRepository {
         Set<PlanOfferChooser.Missing> missing = new java.util.HashSet<>();
         List<Long> requestedStoreIds = new ArrayList<>();
         List<Long> requestedPricingIds = new ArrayList<>();
-        jdbcClient.sql(CANDIDATES_FROM_FACTS_SQL)
+        boolean inJava = catalog.products() != null;
+        jdbcClient.sql(inJava ? SHOPS_FROM_FACTS_SQL : CANDIDATES_FROM_FACTS_SQL)
                 .params(params)
                 .query(resultSet -> {
                     switch (resultSet.getString("kind")) {
-                        case "CANDIDATE" -> candidates.add(new PlanOfferChooser.Candidate(
-                                resultSet.getLong("item_id"),
-                                resultSet.getLong("retailer_id"),
-                                resultSet.getLong("retailer_product_id"),
-                                resultSet.getBigDecimal("package_size"),
-                                resultSet.getString("package_unit"),
-                                resultSet.getBigDecimal("packages"),
-                                resultSet.getBigDecimal("target_amount"),
-                                resultSet.getObject("kind_rank", Integer.class),
-                                resultSet.getObject("uncommon_rank", Integer.class),
-                                resultSet.getObject("wanted_rank", Integer.class),
-                                resultSet.getObject("loose_rank", Integer.class),
-                                resultSet.getObject("oversize_rank", Integer.class),
-                                resultSet.getObject("size_rank", Integer.class),
-                                resultSet.getBigDecimal("pack_weight"),
-                                resultSet.getObject("bought_rank", Integer.class),
-                                resultSet.getBigDecimal("typical_price")));
+                        case "CANDIDATE" -> candidates.add(candidate(resultSet));
                         case "SHOP" -> stores.add(new PlanOfferChooser.PricingStore(
                                 resultSet.getLong("store_id"),
                                 resultSet.getLong("retailer_id"),
@@ -2186,6 +2207,9 @@ public class StoreShoppingOfferRepository {
                         }
                     }
                 });
+        if (inJava) {
+            candidates.addAll(candidatesInJava(params, catalog.products()));
+        }
         long shopsAt = System.nanoTime();
         List<PlanOfferChooser.Chosen> chosen = PlanOfferChooser.choose(candidates, stores, missing, catalog);
         long chosenAt = System.nanoTime();
@@ -2214,10 +2238,78 @@ public class StoreShoppingOfferRepository {
                 .list();
         long doneAt = System.nanoTime();
         lastSteps.set(String.format(java.util.Locale.ROOT,
-                "candidates and shops %d ms (%d rows, %d shops), choice %d ms, answer %d ms (%d chosen)",
-                (shopsAt - started) / 1_000_000, candidates.size(), stores.size(),
+                "candidates%s and shops %d ms (%d rows, %d shops), choice %d ms, answer %d ms (%d chosen)",
+                inJava ? " in Java" : "", (shopsAt - started) / 1_000_000, candidates.size(), stores.size(),
                 (chosenAt - shopsAt) / 1_000_000, (doneAt - chosenAt) / 1_000_000, chosen.size()));
         return offers;
+    }
+
+    /** Every candidate of the plan's lines, found in Java from the products in memory. */
+    List<PlanOfferChooser.Candidate> candidatesInJava(Map<String, Object> params, PlanProducts products) {
+        PlanCandidateFinder.Asked asked = PlanCandidateFinder.ask(jdbcClient, params);
+        Long[] bought = (Long[]) params.get("boughtFamilyIds");
+        Set<Long> boughtFamilies = bought == null ? Set.of() : new java.util.HashSet<>(Arrays.asList(bought));
+        return PlanCandidateFinder.withoutOtherVariants(jdbcClient, products,
+                PlanCandidateFinder.find(products, asked, boughtFamilies),
+                (Long[]) params.get("variantItemIds"),
+                (String[]) params.get("variantCodes"),
+                (String[]) params.get("variantValues"));
+    }
+
+    /** The candidate rows of the query, as they are. */
+    List<PlanOfferChooser.Candidate> candidatesInSql(Map<String, Object> params) {
+        List<PlanOfferChooser.Candidate> candidates = new ArrayList<>();
+        jdbcClient.sql(CANDIDATES_FROM_FACTS_SQL)
+                .params(params)
+                .query(resultSet -> {
+                    if ("CANDIDATE".equals(resultSet.getString("kind"))) {
+                        candidates.add(candidate(resultSet));
+                    }
+                });
+        return candidates;
+    }
+
+    private static PlanOfferChooser.Candidate candidate(java.sql.ResultSet resultSet) throws java.sql.SQLException {
+        return new PlanOfferChooser.Candidate(
+                resultSet.getLong("item_id"),
+                resultSet.getLong("retailer_id"),
+                resultSet.getLong("retailer_product_id"),
+                resultSet.getBigDecimal("package_size"),
+                resultSet.getString("package_unit"),
+                resultSet.getBigDecimal("packages"),
+                resultSet.getBigDecimal("target_amount"),
+                resultSet.getObject("kind_rank", Integer.class),
+                resultSet.getObject("uncommon_rank", Integer.class),
+                resultSet.getObject("wanted_rank", Integer.class),
+                resultSet.getObject("loose_rank", Integer.class),
+                resultSet.getObject("oversize_rank", Integer.class),
+                resultSet.getObject("size_rank", Integer.class),
+                resultSet.getBigDecimal("pack_weight"),
+                resultSet.getObject("bought_rank", Integer.class),
+                resultSet.getBigDecimal("typical_price"));
+    }
+
+    /**
+     * Where the candidates found in Java part from the query's, as multisets,
+     * numbers with their scale; null when they are the same.
+     */
+    String candidateDifference(Map<String, Object> params, PlanProducts products) {
+        Map<String, Integer> counts = new java.util.TreeMap<>();
+        for (PlanOfferChooser.Candidate candidate : candidatesInSql(params)) {
+            counts.merge(candidate.toString(), 1, Integer::sum);
+        }
+        for (PlanOfferChooser.Candidate candidate : candidatesInJava(params, products)) {
+            counts.merge(candidate.toString(), -1, Integer::sum);
+        }
+        List<String> parts = new ArrayList<>();
+        counts.forEach((row, count) -> {
+            if (count != 0 && parts.size() < 6) {
+                parts.add((count > 0 ? "only in SQL x" + count : "only in Java x" + -count) + ": " + row);
+            }
+        });
+        long apart = counts.values().stream().filter(count -> count != 0).count();
+        log.debug("Plan candidates checked: {} distinct rows, {} apart", counts.size(), apart);
+        return apart == 0 ? null : apart + " rows apart; " + String.join(" | ", parts);
     }
 
     /** Where the catalog way spent its time, last on this thread: for the shadow's log. */
@@ -2258,6 +2350,14 @@ public class StoreShoppingOfferRepository {
                     List<StoreItemOffer> fromCatalog = offersFromCatalog(params, catalog);
                     long catalogMs = (System.nanoTime() - started) / 1_000_000;
                     String difference = firstDifference(fromQuery, fromCatalog);
+                    if (catalog.products() != null) {
+                        String candidates = candidateDifference(params, catalog.products());
+                        if (candidates == null) {
+                            log.info("Plan candidates shadow: same");
+                        } else {
+                            log.warn("Plan candidates shadow: DIFFERENT {}", candidates);
+                        }
+                    }
                     if (difference == null) {
                         log.info("Plan catalog shadow: same {} offers, query {} ms, catalog {} ms [{}]",
                                 fromQuery.size(), queryMs, catalogMs, lastSteps.get());
