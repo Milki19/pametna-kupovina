@@ -55,12 +55,40 @@ public class PlanPriceCatalog {
      * The prices of one build, by product; and every product, when the plan
      * finds its candidates in Java ({@link PlanCandidateFinder}), else null.
      */
-    public record Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices, PlanProducts products) {
+    public record Snapshot(
+            PlanFacts.Stamp stamp,
+            Map<Long, Price[]> byProduct,
+            int prices,
+            PlanProducts products,
+            java.util.concurrent.ConcurrentHashMap<Long, PlanOfferChooser.PriceIndex> indexes
+    ) {
 
         private static final Price[] NONE = new Price[0];
 
+        public Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices, PlanProducts products) {
+            this(stamp, byProduct, prices, products, new java.util.concurrent.ConcurrentHashMap<>());
+        }
+
         public Snapshot(PlanFacts.Stamp stamp, Map<Long, Price[]> byProduct, int prices) {
             this(stamp, byProduct, prices, null);
+        }
+
+        /**
+         * A product's prices by where they count, worked out once per copy
+         * and kept for every later plan: a MAXI product has a list of its own
+         * in each of 600 shops, and sorting them again on every plan was most
+         * of the choice's time on the server.
+         */
+        PlanOfferChooser.PriceIndex indexOf(long retailerProductId) {
+            PlanOfferChooser.PriceIndex index = indexes.get(retailerProductId);
+            if (index == null) {
+                index = PlanOfferChooser.PriceIndex.of(pricesOf(retailerProductId));
+                PlanOfferChooser.PriceIndex raced = indexes.putIfAbsent(retailerProductId, index);
+                if (raced != null) {
+                    index = raced;
+                }
+            }
+            return index;
         }
 
         public Price[] pricesOf(long retailerProductId) {
@@ -175,6 +203,13 @@ public class PlanPriceCatalog {
             return new Snapshot(stamps.getFirst(), Map.copyOf(byProduct), count[0],
                     withProducts ? PlanProducts.load(jdbcClient) : null);
         });
+        if (loaded != null && loaded.products() != null) {
+            // Every product's prices by where they count, before the copy
+            // is used, so no plan waits for them.
+            for (Long productId : loaded.byProduct().keySet()) {
+                loaded.indexOf(productId);
+            }
+        }
         if (loaded != null) {
             snapshot = loaded;
             log.info("Plan price catalog loaded for {} (built {}, product changes {}): {} prices of {} products, {} in {} ms",

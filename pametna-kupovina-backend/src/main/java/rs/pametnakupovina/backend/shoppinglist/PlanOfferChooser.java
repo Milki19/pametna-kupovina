@@ -85,10 +85,6 @@ final class PlanOfferChooser {
             missingByStore.computeIfAbsent(lacks.storeId(), ignored -> new HashSet<>())
                     .add(lacks.retailerProductId());
         }
-        // A product's prices sorted once by where they count: a chain such
-        // as MAXI has a list of its own for each of 600 shops.
-        Map<Long, PriceIndex> indexes = new HashMap<>();
-        Map<PlanPriceCatalog.Price, Map<Object, Boolean>> checked = new java.util.IdentityHashMap<>();
 
         List<Chosen> chosen = new ArrayList<>();
         for (PricingStore store : stores) {
@@ -106,14 +102,9 @@ final class PlanOfferChooser {
                         break;
                     }
                     long productId = candidate.retailerProductId();
-                    PlanPriceCatalog.Price price = indexes
-                            .computeIfAbsent(productId, id -> PriceIndex.of(catalog.pricesOf(id)))
-                            .priceIn(store);
+                    PlanPriceCatalog.Price price = catalog.indexOf(productId).priceIn(store);
                     if (price == null || lacks.contains(productId)
-                            || checked.computeIfAbsent(price, ignored -> new HashMap<>())
-                                    .computeIfAbsent(candidate.typicalPrice() == null ? NO_TYPICAL : candidate.typicalPrice(),
-                                            typical -> priceNeedsCheck(price.regularPrice(), price.discountedPrice(),
-                                                    candidate.typicalPrice()))) {
+                            || priceNeedsCheck(price.regularPrice(), price.discountedPrice(), candidate.typicalPrice())) {
                         continue;
                     }
                     BigDecimal weighted = weightedPrice(price, candidate);
@@ -130,9 +121,6 @@ final class PlanOfferChooser {
         }
         return chosen;
     }
-
-    /** No typical price: a key of its own, since a map holds no null key here. */
-    private static final Object NO_TYPICAL = new Object();
 
     /** The ranks of {@code best_offer}'s ORDER BY, which come before the price. */
     private static final Comparator<Candidate> BY_RANKS = Comparator
@@ -213,7 +201,7 @@ final class PlanOfferChooser {
                     chain = chain == null ? price : newer(chain, price);
                 }
             }
-            return new PriceIndex(own, format, chain);
+            return new PriceIndex(own.isEmpty() ? Map.of() : own, format.isEmpty() ? Map.of() : format, chain);
         }
 
         PlanPriceCatalog.Price priceIn(PricingStore store) {
