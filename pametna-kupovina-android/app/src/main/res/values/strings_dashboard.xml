@@ -72,4 +72,8 @@
     <string name="price_watch_channel">Pojeftinjenja</string>
     <string name="price_watch_title">Pojeftinilo: %1$s</string>
     <string name="price_watch_text">%1$s → %2$s (%3$s)</string>
+    <string name="receipt_add_all">Dodaj sve</string>
+    <string name="receipt_add_hint">Stavke idu na spisak kao proizvodi, a plan i dalje traži najjeftiniju radnju.</string>
+    <string name="receipt_items_unavailable">Stavke računa trenutno nisu dostupne. Probaj ponovo kasnije.</string>
+    <string name="receipt_no_items">Stavke ovog računa još nisu pročitane.</string>
 </resources>

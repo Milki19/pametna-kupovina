@@ -24,6 +24,8 @@ public record Receipt(
     /**
      * @param productFamilyId proizvod iz kataloga kad se naziv sa kase sigurno
      *                        poklopi sa njim; prazno je i uobičajeno i u redu
+     * @param productName     naziv tog proizvoda u katalogu, za „Na spisak"
+     *                        sa računa: spisak piše kao katalog, ne kao kasa
      */
     public record ReceiptItem(
             int lineNumber,
@@ -32,13 +34,26 @@ public record Receipt(
             String unitOfMeasure,
             BigDecimal unitPrice,
             BigDecimal totalPrice,
-            Long productFamilyId
+            Long productFamilyId,
+            String productName
     ) {
+
+        public ReceiptItem(
+                int lineNumber,
+                String name,
+                BigDecimal quantity,
+                String unitOfMeasure,
+                BigDecimal unitPrice,
+                BigDecimal totalPrice,
+                Long productFamilyId
+        ) {
+            this(lineNumber, name, quantity, unitOfMeasure, unitPrice, totalPrice, productFamilyId, null);
+        }
 
         public ReceiptItem withProductFamily(Long productFamilyId) {
             return new ReceiptItem(
                     lineNumber, name, quantity, unitOfMeasure,
-                    unitPrice, totalPrice, productFamilyId
+                    unitPrice, totalPrice, productFamilyId, null
             );
         }
     }

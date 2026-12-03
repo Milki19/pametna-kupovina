@@ -6,6 +6,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.size
@@ -132,6 +133,17 @@ fun DashboardScreen(
     val listItemNames by dashboardViewModel.listItemNames.collectAsStateWithLifecycle()
     val familiesOnList by dashboardViewModel.familiesOnList.collectAsStateWithLifecycle()
     val receiptState by receiptViewModel.uiState.collectAsStateWithLifecycle()
+    val openReceipt by dashboardViewModel.openReceipt.collectAsStateWithLifecycle()
+    openReceipt?.let { open ->
+        ReceiptDialog(
+            open = open,
+            familiesOnList = familiesOnList,
+            subtitle = receiptTimestamp(open.receipt.issuedAt, LocalResources.current),
+            onAdd = dashboardViewModel::addReceiptLine,
+            onAddAll = { dashboardViewModel.addWholeReceipt(familiesOnList) },
+            onDismiss = dashboardViewModel::closeReceipt
+        )
+    }
     var tab by rememberSaveable { mutableStateOf(DashboardTab.RECEIPTS) }
     // Redovi se slažu van kompozicije (u LazyColumn bloku), pa tekst čitaju odavde.
     val resources = LocalResources.current
@@ -194,7 +206,12 @@ fun DashboardScreen(
             }
             val (rows, emptyText) = when (tab) {
                 DashboardTab.RECEIPTS -> monthReceipts.map {
-                    DashboardRow(it.shopName, receiptTimestamp(it.issuedAt, resources), money(it.totalAmount))
+                    DashboardRow(
+                        it.shopName,
+                        receiptTimestamp(it.issuedAt, resources),
+                        money(it.totalAmount),
+                        onOpen = { dashboardViewModel.openReceipt(it) }
+                    )
                 } to resources.getString(R.string.dashboard_no_receipts)
 
                 DashboardTab.SHOPS -> {
@@ -586,7 +603,9 @@ private data class DashboardRow(
     val share: Float? = null,
     /** Navika: dugme „Na spisak", kao u Akcijama. */
     val onAdd: (() -> Unit)? = null,
-    val onList: Boolean = false
+    val onList: Boolean = false,
+    /** Račun: dodir otvara stavke, svaku za „Na spisak". */
+    val onOpen: (() -> Unit)? = null
 )
 
 private fun share(part: Double, total: Double): Float? =
@@ -641,6 +660,13 @@ private fun AnalyticsCard(
                 Column(
                     modifier = Modifier
                         .enter(entrance, index)
+                        .then(
+                            row.onOpen?.let { open ->
+                                Modifier
+                                    .clickable(role = Role.Button, onClick = open)
+                                    .testTag("receipt-row-$index")
+                            } ?: Modifier
+                        )
                         .padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
                     verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
                 ) {

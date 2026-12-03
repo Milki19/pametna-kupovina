@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import rs.pametnakupovina.backend.privacy.PreciseLocationPolicy;
+import rs.pametnakupovina.backend.privacy.PreciseLocationPurpose;
 import rs.pametnakupovina.backend.security.DeviceCaller;
 
 import java.io.IOException;
@@ -21,10 +23,19 @@ public class ReceiptController {
 
     private final ReceiptService receiptService;
     private final ReceiptFileCodes fileCodes;
+    private final UsualProducts usualProducts;
+    private final PreciseLocationPolicy locationPolicy;
 
-    public ReceiptController(ReceiptService receiptService, ReceiptFileCodes fileCodes) {
+    public ReceiptController(
+            ReceiptService receiptService,
+            ReceiptFileCodes fileCodes,
+            UsualProducts usualProducts,
+            PreciseLocationPolicy locationPolicy
+    ) {
         this.receiptService = receiptService;
         this.fileCodes = fileCodes;
+        this.usualProducts = usualProducts;
+        this.locationPolicy = locationPolicy;
     }
 
     @PostMapping
@@ -69,6 +80,30 @@ public class ReceiptController {
             @RequestParam(name = "limit", defaultValue = "20") int limit
     ) {
         return receiptService.habits(caller.accountId(), limit);
+    }
+
+    /**
+     * Red „Obično kupuješ" iznad rezultata pretrage: ono što je kupac kupio
+     * bar dvaput, a pretraga bi našla za te reči. Lokacija samo za
+     * redosled i „u blizini", zaokružena kao i za pretragu.
+     */
+    @GetMapping("/usual")
+    public List<UsualProducts.UsualProduct> usual(
+            DeviceCaller caller,
+            @RequestParam("query") String query,
+            @RequestParam(name = "limit", defaultValue = "3") int limit,
+            @RequestParam(name = "latitude", required = false) Double latitude,
+            @RequestParam(name = "longitude", required = false) Double longitude
+    ) {
+        if (latitude != null && longitude != null) {
+            return locationPolicy.useRoughlyForAWhile(
+                    PreciseLocationPurpose.SEARCH_RANKING,
+                    latitude,
+                    longitude,
+                    near -> usualProducts.matching(caller.accountId(), query, limit, near)
+            );
+        }
+        return usualProducts.matching(caller.accountId(), query, limit, null);
     }
 
     @GetMapping("/{receiptId}")

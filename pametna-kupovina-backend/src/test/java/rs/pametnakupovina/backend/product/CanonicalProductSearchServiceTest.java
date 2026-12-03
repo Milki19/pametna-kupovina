@@ -130,6 +130,34 @@ class CanonicalProductSearchServiceTest {
         assertThat(page.totalElements()).isZero();
     }
 
+    /**
+     * "spanac" in Belgrade showed first a product only a chain far from
+     * Belgrade sells, because the type of product came before nearness.
+     * What no shop within 20 km sells now goes last (Cale, 03.12.2026).
+     */
+    @Test
+    void whatNoShopNearbySellsGoesLast() {
+        when(repository.nearestChainMeters(44.81, 20.46)).thenReturn(Map.of(500L, 800.0));
+        when(repository.chainsSelling(any())).thenReturn(Map.of(
+                10L, List.of(500L),
+                11L, List.of(500L),
+                12L, List.of(900L)
+        ));
+
+        assertThat(names(service.search("mleko", 0, 10, false,
+                new rs.pametnakupovina.backend.privacy.PreciseLocation(44.81, 20.46))))
+                .endsWith("Alpsko mleko 3,5%mm 1L");
+    }
+
+    @Test
+    void withoutShopsAroundNothingIsPushedBack() {
+        when(repository.nearestChainMeters(44.81, 20.46)).thenReturn(Map.of());
+
+        assertThat(names(service.search("mleko", 0, 10, false,
+                new rs.pametnakupovina.backend.privacy.PreciseLocation(44.81, 20.46))))
+                .startsWith("Alpsko mleko 3,5%mm 1L");
+    }
+
     private static List<String> names(CanonicalProductSearchPage page) {
         return page.items().stream()
                 .map(CanonicalProductSearchItem::name)
