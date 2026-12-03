@@ -22,6 +22,7 @@ import rs.pametnakupovina.app.data.network.AccountDeviceDto
 import rs.pametnakupovina.app.data.network.AccountStateDto
 import rs.pametnakupovina.app.data.network.AddLoyaltyCardRequestDto
 import rs.pametnakupovina.app.data.network.HabitDto
+import rs.pametnakupovina.app.data.network.UsualProductDto
 import rs.pametnakupovina.app.location.Coordinates
 import rs.pametnakupovina.app.data.network.JoinRequestDto
 import rs.pametnakupovina.app.data.network.TripCostRequestDto
@@ -209,6 +210,13 @@ class ShoppingRepository @Inject constructor(
 
     suspend fun habits(limit: Int = 20): List<HabitDto> = api.getHabits(limit)
 
+    suspend fun usualProducts(query: String, near: Coordinates? = null): List<UsualProductDto> =
+        api.getUsualProducts(
+            query = query.trim(),
+            latitude = near?.latitude,
+            longitude = near?.longitude
+        )
+
     suspend fun scanReceipt(verificationUrl: String): ReceiptDto =
         api.scanReceipt(ScanReceiptRequestDto(verificationUrl))
 
@@ -223,6 +231,8 @@ class ShoppingRepository @Inject constructor(
 
     suspend fun receipts(limit: Int = 50): List<ReceiptDto> =
         api.getReceipts(limit)
+
+    suspend fun receipt(receiptId: Long): ReceiptDto = api.getReceipt(receiptId)
 
     suspend fun spending(month: String): SpendingDto = api.getSpending(month)
 

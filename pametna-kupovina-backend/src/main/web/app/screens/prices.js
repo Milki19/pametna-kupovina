@@ -9,7 +9,8 @@ import { saved } from '../core/storage.js';
 import { listState } from './list.js';
 import { picking, renderPick, runPick } from './matching.js';
 
-let search = { query: '', onSale: false, page: null, items: [], error: null };
+// usual: „Obično kupuješ“ sa kupčevih računa, poseban red iznad rezultata.
+let search = { query: '', onSale: false, page: null, items: [], usual: [], error: null };
 
 // Jedno slovo nađe skoro ceo katalog i traje sekundama; server ga isto odbija.
 const searchable = query => (String(query).match(/[\p{L}\p{N}]/gu) || []).length >= 2;
@@ -72,16 +73,12 @@ function renderSearch(loading = false) {
   });
 }
 
-function searchResults(loading) {
+/** Jedan proizvod iz pretrage; act i index kažu odakle je, za „Na spisak“. */
+function productCard(p, index, act = 'add-product', times = 0) {
   const page = search.page;
-  return (!page && !loading ? salesShortcut() : '') +
-      (search.error ? notice(search.error, 'err') : '') +
-      (page && page.correctedQuery ? `<p class="small muted">Prikazujem rezultate za „${esc(page.correctedQuery)}“.</p>` : '') +
-      (page && !search.items.length ? `<div class="card soft center">${search.onSale
-        ? 'Nema proizvoda na akciji za ovaj upit.' : `Nema proizvoda za „${esc(search.query)}“.`}</div>` : '') +
-      search.items.map((p, index) => `
-        <div class="card">
+  return `        <div class="card">
           <div class="name">${esc(p.name)}</div>
+          ${times ? `<div class="small accent">Sa tvojih računa: ${counted(times, 'put', 'puta', 'puta')}</div>` : ''}
           <div class="muted small">${esc([p.brand, p.quantityValue && p.baseUnit ? amountLabel(p.quantityValue, p.baseUnit, p.packageCount) : null].filter(Boolean).join(' · '))}</div>
           ${page.nearbyChecked && p.hasUsablePrice ? (p.nearestStoreMeters == null
             ? pill('Nema ga u radnjama blizu tebe', 'warn')
@@ -93,9 +90,27 @@ function searchResults(loading) {
             ${a.discountPercent ? saleLine(a.discountPercent, a.saleRegularPrice, a.saleEndDate) : ''}</div>`).join('')}
           <div class="btn-row">
             ${p.canonicalProductId ? `<a class="btn text" href="#/proizvod/${p.canonicalProductId}">Sve cene</a>` : ''}
-            <button class="btn primary" data-act="add-product" data-index="${index}">${icon.add}Na spisak</button>
+            <button class="btn primary" data-act="${act}" data-index="${index}">${icon.add}Na spisak</button>
           </div>
-        </div>`).join('') +
+        </div>`;
+}
+
+/** Ono što je već u „Obično kupuješ“ ne ponavlja se među rezultatima. */
+function usualFamilies() {
+  return new Set(search.usual.map(u => u.product.productFamilyId).filter(Boolean));
+}
+
+function searchResults(loading) {
+  const page = search.page;
+  return (!page && !loading ? salesShortcut() : '') +
+      (search.error ? notice(search.error, 'err') : '') +
+      (page && page.correctedQuery ? `<p class="small muted">Prikazujem rezultate za „${esc(page.correctedQuery)}“.</p>` : '') +
+      (page && !search.items.length ? `<div class="card soft center">${search.onSale
+        ? 'Nema proizvoda na akciji za ovaj upit.' : `Nema proizvoda za „${esc(search.query)}“.`}</div>` : '') +
+      (search.usual.length ? `<div class="section">Obično kupuješ</div>` +
+        search.usual.map((u, index) => productCard(u.product, index, 'add-usual', u.times)).join('') +
+        (search.items.length ? `<div class="section">Svi rezultati</div>` : '') : '') +
+      search.items.map((p, index) => usualFamilies().has(p.productFamilyId) ? '' : productCard(p, index)).join('') +
       (loading ? spinner('Tražim…') : '') +
       (page && page.hasNext && !loading ? `<button class="btn" data-act="more">Prikaži još</button>` : '');
 }
@@ -120,9 +135,15 @@ async function runSearch(more = false) {
   if (!more) search.items = [];
   search.error = null;
   renderSearch(true);
+  if (!more) search.usual = [];
   try {
-    const page = await api('GET', `products/search?query=${encodeURIComponent(search.query.trim())}&page=${next}&limit=10${
+    const query = encodeURIComponent(search.query.trim());
+    // Sa računa, samo uz prvu stranu obične pretrage; bez toga pretraga radi kao i pre.
+    const usual = more || search.onSale ? null
+      : api('GET', `receipts/usual?query=${query}&limit=3${searchLocation()}`, undefined, false, signal).catch(() => []);
+    const page = await api('GET', `products/search?query=${query}&page=${next}&limit=10${
       search.onSale ? '&onSale=true' : ''}${searchLocation()}`, undefined, false, signal);
+    if (usual) search.usual = await usual;
     search.page = page;
     search.items = more ? search.items.concat(page.items) : page.items;
   } catch (error) {

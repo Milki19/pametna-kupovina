@@ -222,6 +222,7 @@ const actions = {
   'keep-list': () => { saved.set('purchaseDone', null); renderList(); },
   more: lazy('prices', ({ runSearch }) => runSearch(true)),
   'add-product': lazy('prices', ({ addProduct, search }, el) => addProduct(search.items[Number(el.dataset.index)])),
+  'add-usual': lazy('prices', ({ addProduct, search }, el) => addProduct(search.usual[Number(el.dataset.index)].product)),
   'add-current': lazy('prices', ({ addProduct }) => addProduct({ name: window.currentProduct.name, canonicalProductId: window.currentProduct.canonicalProductId })),
   'add-card': lazy('cards', ({ cards, renderCards }) => { cards.adding = true; renderCards(); }),
   'cancel-card': lazy('cards', ({ cards, renderCards }) => { cards.adding = false; renderCards(); }),

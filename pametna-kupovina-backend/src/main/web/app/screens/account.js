@@ -309,12 +309,72 @@ function bars(rows, label, value) {
     <div class="progress"><span style="width:${top > 0 ? value(row) / top * 100 : 0}%"></span></div></div>`).join('');
 }
 
-const receiptItems = r => !r.itemsRead
-  ? `<p class="muted small">Stavke još nisu pročitane sa sajta Poreske uprave.</p>`
-  : r.items == null || (!r.items.length && !r.itemsLoaded) ? `<p class="muted small">Učitavam stavke…</p>`
-  : r.items.length ? r.items.map(i => `<div class="row small"><span class="grow">${esc(i.name)}</span>
-      <span class="muted">${decimal(Number(i.quantity), 3)} ×</span><span>${money(Number(i.totalPrice))}</span></div>`).join('')
-  : `<p class="muted small">Račun nema stavke.</p>`;
+/** Stavka je već na spisku: dodata odavde, ili je taj proizvod već tamo. */
+const lineOnList = (r, i, keys = onListKeys()) =>
+  r.added?.has(i.lineNumber) || (i.productFamilyId != null && keys.has('f' + i.productFamilyId));
+
+// Svaka stavka može na spisak, a „Dodaj sve“ vraća ceo račun (Cale, 03.12.2026).
+// Prepoznata ide kao proizvod, pa plan i dalje bira najjeftiniju radnju.
+const receiptItems = r => {
+  if (!r.itemsRead) return `<p class="muted small">Stavke još nisu pročitane sa sajta Poreske uprave.</p>`;
+  if (r.items == null || (!r.items.length && !r.itemsLoaded)) return `<p class="muted small">Učitavam stavke…</p>`;
+  if (!r.items.length) return `<p class="muted small">Račun nema stavke.</p>`;
+  const keys = onListKeys();
+  const left = r.items.some(i => !lineOnList(r, i, keys));
+  // Naziv preko celog reda, pa ispod količina, cena i dugme: na uskom ekranu i
+  // sa krupnim slovima dugme ostaje uz svoju stavku, odvojeno linijom.
+  return r.items.map((i, index) => `<div style="padding:10px 0;${index ? 'border-top:1px solid var(--line)' : ''}">
+      <div>${esc(i.productName || i.name)}</div>
+      ${i.productName && i.productName !== i.name ? `<div class="muted small">${esc(i.name)}</div>` : ''}
+      <div class="row small" style="flex-wrap:wrap;gap:8px;margin-top:6px">
+        <span class="grow muted">${decimal(Number(i.quantity), 3)} × · <b>${money(Number(i.totalPrice))}</b></span>
+        ${lineOnList(r, i, keys) ? `<button class="btn" disabled>Na spisku</button>`
+          : `<button class="btn primary" data-act="receipt-line-add" data-receipt="${r.id}" data-line="${i.lineNumber}">${icon.add}Na spisak</button>`}
+      </div>
+    </div>`).join('') +
+    `<p class="muted small">Stavke idu na spisak kao proizvodi, a plan i dalje traži najjeftiniju radnju.</p>` +
+    (left ? `<button class="btn" data-act="receipt-add-all" data-receipt="${r.id}">${icon.add}Dodaj ceo račun</button>` : '');
+};
+
+/** Celi komadi kao količina (2 jogurta su 2), a meren artikal (0,532 kg) kao jedan. */
+function receiptQuantity(item) {
+  const unit = (item.unitOfMeasure || item.name.split('/').pop() || '').trim().toLowerCase();
+  const quantity = Number(item.quantity);
+  const weighed = ['kg', 'g', 'l', 'lit', 'кг', 'л'].includes(unit);
+  return !weighed && Number.isInteger(quantity) && quantity >= 1 ? Math.min(quantity, 20) : 1;
+}
+
+async function addReceiptLines(receipt, lines) {
+  await loadList().then(list => { listState.list = list; });
+  const listId = listRef(listState.list);
+  const keys = onListKeys();
+  const wanted = lines.filter(i => !lineOnList(receipt, i, keys));
+  // Isti proizvod dvaput na računu je jedna stavka na spisku.
+  const products = [...new Map(wanted.filter(i => i.productFamilyId != null).map(i => [i.productFamilyId, i])).values()];
+  const unknown = wanted.filter(i => i.productFamilyId == null);
+  let added = 0;
+  for (const item of products) {
+    const created = await api('POST', `shopping-lists/${listId}/items`, {
+      name: item.productName || item.name,
+      rawInput: item.name,
+      productFamilyId: item.productFamilyId,
+      quantity: receiptQuantity(item),
+      matchingRule: 'PRODUCT_FAMILY'
+    });
+    if (created?.id) listState.list.items.push(created);
+    added++;
+  }
+  // Neprepoznato ide kao nalepljen spisak: server ga čita kao i svaki drugi.
+  if (unknown.length) {
+    const result = await api('POST', `shopping-lists/${listId}/items/paste`, { text: unknown.map(i => i.name).join('\n') });
+    listState.list.items.push(...(result.items || []));
+    added += result.createdCount || 0;
+  }
+  receipt.added = new Set([...(receipt.added || []), ...wanted.map(i => i.lineNumber)]);
+  const box = document.querySelector(`details[data-receipt="${receipt.id}"] .receipt-items`);
+  if (box) box.innerHTML = receiptItems(receipt);
+  toast(added === 1 ? 'Dodato na spisak.' : added ? `Na spisku: ${counted(added, 'stavka', 'stavke', 'stavki')}.` : 'Sve je već na spisku.');
+}
 
 /** Spisak računa dolazi bez stavki; stavke jednog računa stižu kad se otvori. */
 document.addEventListener('toggle', async event => {
@@ -407,6 +467,15 @@ const accountActions = {
     const habit = spending.habits.find(h => String(h.productFamilyId) === el.dataset.family);
     return habit && addProduct({ name: habit.name, productFamilyId: habit.productFamilyId })
       .then(() => renderSpending());
+  },
+  'receipt-line-add': el => {
+    const receipt = spending.receipts?.find(r => String(r.id) === el.dataset.receipt);
+    const item = receipt?.items?.find(i => String(i.lineNumber) === el.dataset.line);
+    return item && addReceiptLines(receipt, [item]);
+  },
+  'receipt-add-all': el => {
+    const receipt = spending.receipts?.find(r => String(r.id) === el.dataset.receipt);
+    return receipt?.items?.length && addReceiptLines(receipt, receipt.items);
   },
   'google-sign-in': el => googleSignIn(el),
   'sign-out': signOut,

@@ -185,8 +185,47 @@ internal fun LazyListScope.canonicalProductPicker(
         }
     }
 
+    // „Obično kupuješ": sa kupčevih računa, poseban i označen red. Ispod su
+    // rezultati kao i za sve ostale, bez ovih proizvoda da se ne ponavljaju.
+    val usual = if (searchState.isSearching || searchState.errorMessage != null) {
+        emptyList()
+    } else {
+        searchState.usual
+    }
+    if (usual.isNotEmpty()) {
+        item(key = "usual-title") {
+            Text(
+                stringResource(R.string.picker_usual_title),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.testTag("usual-title")
+            )
+        }
+        items(
+            items = usual,
+            key = { "usual-" + it.product.resultId() }
+        ) { found ->
+            ProductSearchResultCard(
+                product = found.product,
+                locationKnown = searchState.locationKnown,
+                onChoose = { onSelectProduct(found.product) },
+                usualTimes = found.times
+            )
+        }
+        if (searchState.results.isNotEmpty()) {
+            item(key = "usual-rest-title") {
+                Text(
+                    stringResource(R.string.picker_all_results_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+    val usualIds = usual.map { it.product.resultId() }.toSet()
+
     items(
-        items = searchState.results,
+        items = searchState.results.filter { it.resultId() !in usualIds },
         key = { it.productFamilyId ?: it.canonicalProductId ?: it.name }
     ) { product ->
         ProductSearchResultCard(
@@ -225,7 +264,9 @@ internal fun LazyListScope.canonicalProductPicker(
 private fun ProductSearchResultCard(
     product: CanonicalProductSearchItemDto,
     locationKnown: Boolean,
-    onChoose: () -> Unit
+    onChoose: () -> Unit,
+    // Na koliko računa je kupljen, samo u redu „Obično kupuješ".
+    usualTimes: Int? = null
 ) {
     var detailsExpanded by remember(product.resultId()) { mutableStateOf(false) }
     var confirmWithoutPrice by remember(product.resultId()) { mutableStateOf(false) }
@@ -268,6 +309,13 @@ private fun ProductSearchResultCard(
             verticalArrangement = Arrangement.spacedBy(AppSpacing.xs)
         ) {
             Text(product.name, style = MaterialTheme.typography.titleMedium)
+            usualTimes?.let { times ->
+                Text(
+                    pluralStringResource(R.plurals.picker_usual_times, times, times),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
             productDetails(product).takeIf(String::isNotBlank)?.let { details ->
                 Text(
                     details,

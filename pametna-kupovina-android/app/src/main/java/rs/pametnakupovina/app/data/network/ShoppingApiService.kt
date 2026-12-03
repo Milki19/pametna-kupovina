@@ -87,6 +87,14 @@ interface ShoppingApiService {
         @Query("limit") limit: Int = 20
     ): List<HabitDto>
 
+    @GET("api/v1/receipts/usual")
+    suspend fun getUsualProducts(
+        @Query("query") query: String,
+        @Query("limit") limit: Int = 3,
+        @Query("latitude") latitude: Double? = null,
+        @Query("longitude") longitude: Double? = null
+    ): List<UsualProductDto>
+
     @POST("api/v1/receipts")
     suspend fun scanReceipt(
         @Body request: ScanReceiptRequestDto
@@ -96,6 +104,9 @@ interface ShoppingApiService {
     suspend fun getReceipts(
         @Query("limit") limit: Int = 50
     ): List<ReceiptDto>
+
+    @GET("api/v1/receipts/{receiptId}")
+    suspend fun getReceipt(@Path("receiptId") receiptId: Long): ReceiptDto
 
     @GET("api/v1/receipts/spending")
     suspend fun getSpending(@Query("month") month: String): SpendingDto

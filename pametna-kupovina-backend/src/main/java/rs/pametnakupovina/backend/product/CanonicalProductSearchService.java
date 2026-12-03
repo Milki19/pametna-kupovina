@@ -338,6 +338,14 @@ public class CanonicalProductSearchService {
                                 // form, before one sharing letters with it:
                                 // "mleveno meso" before „Mleveni keks“.
                                 .thenComparing(row -> missing.getOrDefault(row.source(), 0))
+                                // Proizvod koji prodaju samo lanci bez radnje
+                                // u krugu od 20 km ide iza svih ostalih, ma
+                                // kog tipa bio: kupac u Beogradu ne može da
+                                // ga kupi (Cale, 03.12.2026). I dalje se vidi.
+                                .thenComparing(row -> farOnly(
+                                        nearestMeters,
+                                        row.source().productFamilyId()
+                                ))
                                 .thenComparing(row -> typeRank(
                                         typePriorities,
                                         row.source()
@@ -467,6 +475,18 @@ public class CanonicalProductSearchService {
                 searchRepository.chainsSelling(
                         rows.stream().map(CanonicalProductSearchRow::productFamilyId).distinct().toList()),
                 chains);
+    }
+
+    /**
+     * 1 kad je lokacija poznata, oko nje ima radnji, a ovaj proizvod ne
+     * prodaje nijedna od njih. Bez lokacije, ili tamo gde u krugu od 20 km
+     * nema nijedne radnje, svi su jednaki i ovo ne menja redosled.
+     */
+    static int farOnly(Map<Long, Double> nearestMeters, Long productFamilyId) {
+        if (nearestMeters.isEmpty()) {
+            return 0;
+        }
+        return nearestMeters.containsKey(productFamilyId) ? 0 : 1;
     }
 
     /**

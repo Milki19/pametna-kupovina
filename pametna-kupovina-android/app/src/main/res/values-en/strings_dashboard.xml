@@ -70,4 +70,8 @@
     <string name="price_watch_channel">Price drops</string>
     <string name="price_watch_title">Price drop: %1$s</string>
     <string name="price_watch_text">%1$s → %2$s (%3$s)</string>
+    <string name="receipt_add_all">Add all</string>
+    <string name="receipt_add_hint">Items go on the list as products, and the plan still looks for the cheapest store.</string>
+    <string name="receipt_items_unavailable">Receipt items are not available right now. Try again later.</string>
+    <string name="receipt_no_items">This receipt\'s items have not been read yet.</string>
 </resources>

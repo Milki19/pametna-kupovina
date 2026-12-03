@@ -62,6 +62,12 @@
     <string name="picker_add_without_price_text">We know this product, but we don\'t have a current price. We can\'t count it in the basket total until we find an offer.</string>
     <string name="picker_add_anyway">Add anyway</string>
     <string name="picker_back_to_results">Back to results</string>
+    <string name="picker_usual_title">You usually buy</string>
+    <string name="picker_all_results_title">All results</string>
+    <plurals name="picker_usual_times">
+        <item quantity="one">From your receipts: %d time</item>
+        <item quantity="other">From your receipts: %d times</item>
+    </plurals>
     <string name="picker_not_nearby">Not in stores near you</string>
     <string name="picker_nearest_store">Nearest store that has it: %1$s</string>
     <string name="picker_barcode_line">Barcode: %1$s</string>

@@ -18,6 +18,9 @@ import rs.pametnakupovina.app.data.ShoppingRepository
 import rs.pametnakupovina.app.location.Coordinates
 import rs.pametnakupovina.app.location.FusedLocationProvider
 import rs.pametnakupovina.app.data.network.CanonicalProductSearchItemDto
+import rs.pametnakupovina.app.data.network.UsualProductDto
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import rs.pametnakupovina.app.text.UiText
 
 data class ProductSearchUiState(
@@ -34,7 +37,10 @@ data class ProductSearchUiState(
     // Samo proizvodi koje neki lanac danas prodaje na akciji.
     val onlyOnSale: Boolean = false,
     // Pretraga je znala gde je kupac, pa „nema u blizini" nešto znači.
-    val locationKnown: Boolean = false
+    val locationKnown: Boolean = false,
+    // „Obično kupuješ": sa kupčevih računa, poseban red iznad rezultata.
+    // Rezultati i cene ispod ostaju isti za sve.
+    val usual: List<UsualProductDto> = emptyList()
 )
 
 @HiltViewModel
@@ -161,14 +167,35 @@ class ProductSearchViewModel @Inject constructor(
         if (debounce) delay(DEBOUNCE_MILLIS)
 
         try {
+            val where = near()
+            // Samo uz prvu stranu obične pretrage; bez računa ili mreže red
+            // jednostavno ne postoji, a pretraga radi kao i pre.
+            val usual: Deferred<List<UsualProductDto>>? = if (page == 0 && !append && !onSale) {
+                async {
+                    try {
+                        repository.usualProducts(query, where)
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                }
+            } else {
+                null
+            }
             val response = repository.searchProducts(
                 query = query,
                 page = page,
                 limit = PAGE_SIZE,
                 includeWithoutPrice = include,
-                near = near(),
+                near = where,
                 onSale = onSale
             )
+            val usualNow = when {
+                usual != null -> usual.await()
+                append -> _uiState.value.usual
+                else -> emptyList()
+            }
             if (!stillAsked(query, include, onSale)) return@launch
 
             _uiState.value = ProductSearchUiState(
@@ -187,7 +214,8 @@ class ProductSearchViewModel @Inject constructor(
                 },
                 totalElements = response.totalElements,
                 hasNext = response.hasNext,
-                locationKnown = response.nearbyChecked
+                locationKnown = response.nearbyChecked,
+                usual = usualNow
             )
         } catch (error: CancellationException) {
             throw error

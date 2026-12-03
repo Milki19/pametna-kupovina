@@ -198,11 +198,16 @@ public class ReceiptRepository {
 
     private List<Receipt.ReceiptItem> itemsOf(long receiptId) {
         return jdbcClient.sql("""
-                        SELECT line_number, name, quantity, unit_of_measure,
-                               unit_price, total_price, product_family_id
-                        FROM app.receipt_item
-                        WHERE receipt_id = :receiptId
-                        ORDER BY line_number
+                        SELECT item.line_number, item.name, item.quantity,
+                               item.unit_of_measure, item.unit_price,
+                               item.total_price, item.product_family_id,
+                               COALESCE(family.composed_name, family.display_name)
+                                   AS product_name
+                        FROM app.receipt_item AS item
+                        LEFT JOIN app.product_family AS family
+                          ON family.id = item.product_family_id
+                        WHERE item.receipt_id = :receiptId
+                        ORDER BY item.line_number
                         """)
                 .param("receiptId", receiptId)
                 .query((resultSet, rowNumber) -> new Receipt.ReceiptItem(
@@ -212,7 +217,8 @@ public class ReceiptRepository {
                         resultSet.getString("unit_of_measure"),
                         resultSet.getBigDecimal("unit_price"),
                         resultSet.getBigDecimal("total_price"),
-                        resultSet.getObject("product_family_id", Long.class)
+                        resultSet.getObject("product_family_id", Long.class),
+                        resultSet.getString("product_name")
                 ))
                 .list();
     }

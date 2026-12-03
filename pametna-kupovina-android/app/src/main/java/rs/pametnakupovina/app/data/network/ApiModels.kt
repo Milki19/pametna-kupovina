@@ -257,6 +257,14 @@ data class HabitDto(
     val lastBought: String
 )
 
+/** Red „Obično kupuješ": proizvod iz pretrage koji je kupac kupio bar dvaput. */
+@Serializable
+data class UsualProductDto(
+    val product: CanonicalProductSearchItemDto,
+    val times: Int,
+    val lastBought: String
+)
+
 @Serializable
 data class ReceiptDto(
     val id: Long,
@@ -276,7 +284,11 @@ data class ReceiptItemDto(
     val quantity: Double,
     val unitOfMeasure: String? = null,
     val unitPrice: Double? = null,
-    val totalPrice: Double
+    val totalPrice: Double,
+    // Proizvod iz kataloga kad se naziv sa kase sigurno poklopi; null je česta.
+    val productFamilyId: Long? = null,
+    // Naziv tog proizvoda u katalogu: spisak piše kao katalog, ne kao kasa.
+    val productName: String? = null
 )
 
 @Serializable
