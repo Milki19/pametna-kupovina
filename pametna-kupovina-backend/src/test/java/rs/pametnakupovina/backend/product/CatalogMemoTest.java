@@ -132,6 +132,26 @@ class CatalogMemoTest {
     }
 
     @Test
+    void aFullMemoryDropsTheWordsAskedForLongestAgoNotAll() {
+        memo.rememberLarge(List.of("searchCandidates", "mleko"), this::read);
+        memo.rememberLarge(List.of("searchCandidates", "hleb"), this::read);
+        for (int word = 0; word < CatalogMemo.MAX_LARGE_ENTRIES; word++) {
+            memo.rememberLarge(List.of("searchCandidates", "rec" + word), () -> "x");
+            if (word % 100 == 0) {
+                // Everyone keeps searching for milk; nobody for bread.
+                memo.rememberLarge(List.of("searchCandidates", "mleko"), this::read);
+            }
+        }
+        assertThat(reads).hasValue(2);
+
+        memo.rememberLarge(List.of("searchCandidates", "mleko"), this::read);
+        assertThat(reads).hasValue(2);
+        memo.rememberLarge(List.of("searchCandidates", "hleb"), this::read);
+        assertThat(reads).hasValue(3);
+        assertThat(memo.size()).isGreaterThan(CatalogMemo.MAX_LARGE_ENTRIES / 2);
+    }
+
+    @Test
     void aPlansOffersAreKeptTenMinutesAndClearedByAnImportOrAReport() {
         memo.rememberOffers(List.of("planOffers", 1L), this::read);
         memo.rememberOffers(List.of("planOffers", 1L), this::read);
