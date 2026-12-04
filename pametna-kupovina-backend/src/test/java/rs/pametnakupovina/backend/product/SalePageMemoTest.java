@@ -20,7 +20,8 @@ class SalePageMemoTest {
 
     private final SaleRepository repository = mock(SaleRepository.class);
     private final CatalogMemo memo = new CatalogMemo(true, java.time.Clock.systemUTC());
-    private final SaleService service = new SaleService(repository, new ProductNameNormalizer(), memo);
+    private final SaleService service = new SaleService(repository, new ProductNameNormalizer(), memo,
+            mock(SaleCatalog.class), false);
 
     SalePageMemoTest() {
         when(repository.findSales(any(), any(), anyInt(), anyLong())).thenReturn(List.of());

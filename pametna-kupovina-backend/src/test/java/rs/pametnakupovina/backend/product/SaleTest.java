@@ -21,6 +21,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,6 +84,12 @@ class SaleTest {
 
     @Autowired
     private JdbcClient jdbcClient;
+
+    @Autowired
+    private SaleRepository saleRepository;
+
+    @Autowired
+    private SaleCatalog saleCatalog;
 
     @BeforeAll
     static void startCsvServer() throws IOException {
@@ -298,6 +305,7 @@ class SaleTest {
             assertThat(saleService.find(null, null, null, "dvolancani", 25, SaleSort.DISCOUNT, 0, 20).items())
                     .singleElement()
                     .satisfies(sale -> assertThat(sale.otherChainCount()).isZero());
+            memoryAgreesWithTheDatabase(null, null);
         } finally {
             jdbcClient.sql("""
                             UPDATE app.current_price_offer AS offer
@@ -377,6 +385,9 @@ class SaleTest {
             assertThat(far.items()).extracting(SaleItem::retailerCode).containsExactly("DALEKO");
             assertThat(far.retailers()).extracting(SaleRetailer::code).containsExactly("BLIZU", "DALEKO");
 
+            memoryAgreesWithTheDatabase(44.27, 19.88);
+            memoryAgreesWithTheDatabase(44.33, 19.88);
+
             // Without a circle the app before 2.0.8 still gets 10 km.
             assertThat(saleService.find(here, null, null, "keks", 1, SaleSort.DISCOUNT, 0, 20).radiusMeters())
                     .isEqualTo(10_000);
@@ -407,6 +418,49 @@ class SaleTest {
                             """)
                     .update();
             saleListRefresher.refresh();
+        }
+    }
+
+    /**
+     * SaleCatalog (stres test 04.12.2026) works the pages out in memory; it
+     * must answer exactly what the database query does, for every order,
+     * circle, chain, words and page.
+     */
+    private void memoryAgreesWithTheDatabase(Double latitude, Double longitude) {
+        for (Integer radius : new Integer[]{300, 3_000, 10_000, 15_000}) {
+            for (String chain : new String[]{null, "BLIZU", "DALEKO", "DVAA", "DVAB"}) {
+                for (String words : new String[]{null, "keks", "dvolancani", "nema takvog"}) {
+                    for (int minDiscount : new int[]{1, 25}) {
+                        var filter = new SaleRepository.SaleFilter(latitude, longitude, null, chain, words,
+                                minDiscount, radius);
+                        for (SaleSort sort : SaleSort.values()) {
+                            for (long offset : new long[]{0, 1}) {
+                                assertThat(saleCatalog.findSales(filter, sort, 1, offset))
+                                        .as("%s %s %s %s %s", filter, sort, offset, chain, words)
+                                        .isEqualTo(saleRepository.findSales(filter, sort, 1, offset));
+                            }
+                        }
+                        assertThat(saleCatalog.findCategories(filter.withoutCategory()))
+                                .isEqualTo(saleRepository.findCategories(filter.withoutCategory()));
+                        assertThat(saleCatalog.findRetailers(filter.withoutRetailer()))
+                                .usingRecursiveFieldByFieldElementComparatorIgnoringFields("nearestStoreMeters")
+                                .isEqualTo(saleRepository.findRetailers(filter.withoutRetailer()));
+                        List<Double> memoryMeters = saleCatalog.findRetailers(filter.withoutRetailer()).stream()
+                                .map(SaleRetailer::nearestStoreMeters).toList();
+                        List<Double> databaseMeters = saleRepository.findRetailers(filter.withoutRetailer()).stream()
+                                .map(SaleRetailer::nearestStoreMeters).toList();
+                        assertThat(memoryMeters).hasSameSizeAs(databaseMeters);
+                        for (int i = 0; i < memoryMeters.size(); i++) {
+                            if (databaseMeters.get(i) == null) {
+                                assertThat(memoryMeters.get(i)).isNull();
+                            } else {
+                                assertThat(memoryMeters.get(i)).isCloseTo(databaseMeters.get(i),
+                                        org.assertj.core.data.Offset.offset(0.001));
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
