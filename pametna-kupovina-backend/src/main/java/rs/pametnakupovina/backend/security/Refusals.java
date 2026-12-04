@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import rs.pametnakupovina.backend.ClientErrorResponses;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -31,6 +32,12 @@ final class Refusals {
                     DeviceSessionService.INVALID_TOKEN_CHALLENGE);
             default -> forbidden(response);
         }
+    }
+
+    /** The database is too busy to check the credential; the client tries again shortly. */
+    static void busy(HttpServletResponse response) throws IOException {
+        response.setHeader(HttpHeaders.RETRY_AFTER, ClientErrorResponses.BUSY_RETRY_AFTER_SECONDS);
+        write(response, HttpStatus.SERVICE_UNAVAILABLE, ClientErrorResponses.BUSY_MESSAGE, null);
     }
 
     static void forbidden(HttpServletResponse response) throws IOException {

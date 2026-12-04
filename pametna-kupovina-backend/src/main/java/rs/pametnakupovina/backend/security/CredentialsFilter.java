@@ -5,12 +5,14 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpHeaders;
+import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.transaction.TransactionException;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -72,6 +74,12 @@ class CredentialsFilter extends OncePerRequestFilter {
         } catch (ResponseStatusException refused) {
             // Npr. stari broj telefona duži od dozvoljenog.
             Refusals.write(response, HttpStatus.valueOf(refused.getStatusCode().value()), refused.getReason(), null);
+            return;
+        } catch (DataAccessException | TransactionException busy) {
+            // Baza nije dala konekciju na vreme: token nije proveren, nije
+            // odbijen. 401 bi telefon poslao da obnovi sesiju, što je još
+            // jedan upit u već zagušenu bazu (stres test 04.12.2026).
+            Refusals.busy(response);
             return;
         }
 
