@@ -795,17 +795,52 @@ public class ShoppingListRepository {
         if (normalizedCategory == null || normalizedCategory.isBlank()) {
             return false;
         }
+        // What the line asks, read once; whether products are named so is
+        // the same for every line asking it in the market, so it is kept
+        // until the catalogue changes: asked on every check of every list,
+        // it was the database's second biggest cost (stres test 04.12.2026).
+        List<Object[]> asked = jdbcClient.sql("""
+                        SELECT account.market_id,
+                               item.wanted_name_hint,
+                               item.wanted_name_pattern
+                        FROM app.shopping_list AS list
+                        JOIN app.shopping_list_item AS item
+                          ON item.shopping_list_id = list.id
+                         AND item.id = :itemId
+                        JOIN app.account AS account
+                          ON account.id = list.account_id
+                        WHERE list.id = :listId
+                        """)
+                .param("listId", listId)
+                .param("itemId", itemId)
+                .query((row, number) -> new Object[] {
+                        row.getLong("market_id"),
+                        row.getString("wanted_name_hint"),
+                        row.getString("wanted_name_pattern")
+                })
+                .list();
+        if (asked.isEmpty()) {
+            return false;
+        }
+        Long marketId = (Long) asked.getFirst()[0];
+        String hint = (String) asked.getFirst()[1];
+        String pattern = (String) asked.getFirst()[2];
+        Boolean named = memo.remember(
+                java.util.Arrays.asList("productsNamed", marketId, hint, pattern, normalizedCategory),
+                () -> productsNamed(marketId, hint, pattern, normalizedCategory));
+        return Boolean.TRUE.equals(named);
+    }
+
+    private boolean productsNamed(Long marketId, String hint, String pattern, String normalizedCategory) {
         return jdbcClient.sql("""
                         SELECT EXISTS (
                             SELECT 1
-                            FROM app.shopping_list AS list
-                            JOIN app.shopping_list_item AS item
-                              ON item.shopping_list_id = list.id
-                             AND item.id = :itemId
-                            JOIN app.account AS account
-                              ON account.id = list.account_id
+                            FROM (
+                                SELECT CAST(:hint AS TEXT) AS wanted_name_hint,
+                                       CAST(:pattern AS TEXT) AS wanted_name_pattern
+                            ) AS item
                             JOIN app.retailer AS retailer
-                              ON retailer.market_id = account.market_id
+                              ON retailer.market_id = :marketId
                             -- The names that can say the words, found by the
                             -- index (V142): read chain by chain, every product
                             -- of the market was read (0.3 s, profil 31.10.).
@@ -837,8 +872,7 @@ public class ShoppingListRepository {
                             ) AS found
                             JOIN app.retailer_product AS product
                               ON product.id = found.id
-                            WHERE list.id = :listId
-                              AND CASE
+                            WHERE CASE
                                       -- The words a line asks for, wherever in
                                       -- the name and whatever the type (V140).
                                       WHEN item.wanted_name_pattern IS NOT NULL
@@ -857,8 +891,9 @@ public class ShoppingListRepository {
                                   END
                         )
                         """)
-                .param("listId", listId)
-                .param("itemId", itemId)
+                .param("marketId", marketId)
+                .param("hint", hint, java.sql.Types.VARCHAR)
+                .param("pattern", pattern, java.sql.Types.VARCHAR)
                 .param("category", normalizedCategory)
                 .query(Boolean.class)
                 .single();
