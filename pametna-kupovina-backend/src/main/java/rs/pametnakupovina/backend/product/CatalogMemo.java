@@ -56,11 +56,20 @@ public class CatalogMemo {
 
     private final boolean enabled;
     private final Clock clock;
-    /** A search's families: a few hundred rows each, so far fewer of them. */
-    static final int MAX_LARGE_ENTRIES = 500;
+    /**
+     * A search's families: 10 to 150 rows each (median 8 on the test
+     * catalogue), so a few thousand searches are tens of MB. With 500 kept
+     * and all of them dropped when full, 1,500 different words under load
+     * were looked up 10,000 times: the database's biggest cost
+     * (stres test 04.12.2026).
+     */
+    static final int MAX_LARGE_ENTRIES = 5_000;
 
     private final Map<List<?>, Optional<Object>> entries = new ConcurrentHashMap<>();
     private final Map<List<?>, Optional<Object>> largeEntries = new ConcurrentHashMap<>();
+    /** When each kept answer was last asked for, so a full memory drops the oldest. */
+    private final Map<List<?>, Long> lastAsked = new ConcurrentHashMap<>();
+    private final AtomicLong asked = new AtomicLong();
 
     static final Duration OFFER_MAX_AGE = Duration.ofMinutes(10);
     /**
@@ -135,6 +144,7 @@ public class CatalogMemo {
         }
         Optional<Object> found = kept.get(key);
         if (found != null) {
+            lastAsked.put(key, asked.incrementAndGet());
             return (T) found.orElse(null);
         }
         long before = generation.get();
@@ -143,12 +153,32 @@ public class CatalogMemo {
             T answer = lookup.get();
             if (generation.get() == before) {
                 if (kept.size() >= maxEntries) {
-                    kept.clear();
+                    dropOldest(kept, maxEntries / 4);
                 }
                 kept.put(key, Optional.ofNullable(answer));
+                lastAsked.put(key, asked.incrementAndGet());
             }
             return answer;
         });
+    }
+
+    /**
+     * Full: the quarter asked for longest ago goes, not everything. Clearing
+     * all of it made the words everyone searches cost the database again.
+     */
+    private synchronized void dropOldest(Map<List<?>, Optional<Object>> kept, int howMany) {
+        if (kept.size() < howMany) {
+            kept.clear();
+            return;
+        }
+        kept.keySet().stream()
+                .sorted(java.util.Comparator.comparingLong(key -> lastAsked.getOrDefault(key, 0L)))
+                .limit(howMany)
+                .toList()
+                .forEach(key -> {
+                    kept.remove(key);
+                    lastAsked.remove(key);
+                });
     }
 
     /**
@@ -328,6 +358,7 @@ public class CatalogMemo {
                 .toList();
         entries.clear();
         largeEntries.clear();
+        lastAsked.clear();
         offerEntries.clear();
         sharedEntries.clear();
         startedAt = clock.instant();
