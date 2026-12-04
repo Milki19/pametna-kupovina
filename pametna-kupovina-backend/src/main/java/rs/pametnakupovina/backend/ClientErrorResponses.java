@@ -1,9 +1,12 @@
 package rs.pametnakupovina.backend;
 
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.server.ResponseStatusException;
@@ -19,6 +22,11 @@ import java.util.Map;
  */
 @RestControllerAdvice
 public class ClientErrorResponses {
+
+    /** Shown when the database had no free connection in time (see busy). */
+    public static final String BUSY_MESSAGE =
+            "Server je trenutno preopterećen. Probaj ponovo za nekoliko sekundi.";
+    public static final String BUSY_RETRY_AFTER_SECONDS = "5";
 
     @ExceptionHandler(ResponseStatusException.class)
     public ResponseEntity<Map<String, Object>> refused(
@@ -37,6 +45,21 @@ public class ClientErrorResponses {
 
         return ResponseEntity.status(status)
                 .headers(exception.getHeaders())
+                .body(body);
+    }
+
+    /**
+     * The pool gave no connection in time (hikari connection-timeout): the
+     * server is overloaded, not broken, so the answer is 503 with a hint
+     * when to come back instead of a bare 500.
+     */
+    @ExceptionHandler({DataAccessResourceFailureException.class, CannotCreateTransactionException.class})
+    public ResponseEntity<Map<String, Object>> busy(RuntimeException exception) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("status", HttpStatus.SERVICE_UNAVAILABLE.value());
+        body.put("message", BUSY_MESSAGE);
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .header(HttpHeaders.RETRY_AFTER, BUSY_RETRY_AFTER_SECONDS)
                 .body(body);
     }
 
