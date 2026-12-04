@@ -1,5 +1,6 @@
 package rs.pametnakupovina.backend.product;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import rs.pametnakupovina.backend.matching.ProductNameNormalizer;
 import rs.pametnakupovina.backend.privacy.PreciseLocation;
@@ -16,15 +17,22 @@ public class SaleService {
     private final SaleRepository saleRepository;
     private final ProductNameNormalizer productNameNormalizer;
     private final CatalogMemo memo;
+    private final SaleCatalog saleCatalog;
+    /** Pages worked out in memory (SaleCatalog) instead of by the database. */
+    private final boolean inMemory;
 
     public SaleService(
             SaleRepository saleRepository,
             ProductNameNormalizer productNameNormalizer,
-            CatalogMemo memo
+            CatalogMemo memo,
+            SaleCatalog saleCatalog,
+            @Value("${sale-catalog.enabled:true}") boolean inMemory
     ) {
         this.saleRepository = saleRepository;
         this.productNameNormalizer = productNameNormalizer;
         this.memo = memo;
+        this.saleCatalog = saleCatalog;
+        this.inMemory = inMemory;
     }
 
     /** The list as every app before 2.0.8 asks for it: shops within 10 km. */
@@ -108,12 +116,9 @@ public class SaleService {
             boolean located,
             int radius
     ) {
-        List<SaleRepository.SaleRow> rows = saleRepository.findSales(
-                filter,
-                order,
-                limit,
-                (long) page * limit
-        );
+        List<SaleRepository.SaleRow> rows = inMemory
+                ? saleCatalog.findSales(filter, order, limit, (long) page * limit)
+                : saleRepository.findSales(filter, order, limit, (long) page * limit);
         long total = rows.isEmpty() ? 0 : rows.getFirst().totalCount();
         int totalPages = (int) ((total + limit - 1) / limit);
 
@@ -121,10 +126,12 @@ public class SaleService {
         // without the chain, so the chips stay put while the shopper moves
         // between them.
         List<SaleCategory> categories = page == 0
-                ? saleRepository.findCategories(filter.withoutCategory())
+                ? (inMemory ? saleCatalog.findCategories(filter.withoutCategory())
+                        : saleRepository.findCategories(filter.withoutCategory()))
                 : List.of();
         List<SaleRetailer> retailers = page == 0
-                ? saleRepository.findRetailers(filter.withoutRetailer())
+                ? (inMemory ? saleCatalog.findRetailers(filter.withoutRetailer())
+                        : saleRepository.findRetailers(filter.withoutRetailer()))
                 : List.of();
 
         return new SalePage(
