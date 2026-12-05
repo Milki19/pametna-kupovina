@@ -11,6 +11,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.client.ExpectedCount.once;
+import static org.springframework.test.web.client.match.MockRestRequestMatchers.header;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
@@ -26,6 +27,7 @@ class MaxiPriceFeedClientTest {
 
         server.expect(once(), requestTo("https://example.test/graphql"))
                 .andExpect(method(HttpMethod.POST))
+                .andExpect(header("X-Apollo-Operation-Name", "GetDigitalPriceListsByDate"))
                 .andRespond(withSuccess(
                         """
                         {

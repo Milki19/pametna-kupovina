@@ -26,6 +26,7 @@ public class MaxiPriceFeedClient {
             "(?:^|/)(?:(?:MAXI|PRODAVNICA)_)?(\\d+)_.*\\.csv$",
             Pattern.CASE_INSENSITIVE
     );
+    private static final String OPERATION_NAME = "GetDigitalPriceListsByDate";
     private static final String QUERY = """
             query GetDigitalPriceListsByDate(
                 $date: String!
@@ -176,7 +177,10 @@ public class MaxiPriceFeedClient {
 
         JsonNode body = restClient.post()
                 .uri(graphqlUrl)
+                // Maxi's API refuses anonymous operations since 1 December 2026.
+                .header("X-Apollo-Operation-Name", OPERATION_NAME)
                 .body(Map.of(
+                        "operationName", OPERATION_NAME,
                         "query", QUERY,
                         "variables", variables
                 ))
