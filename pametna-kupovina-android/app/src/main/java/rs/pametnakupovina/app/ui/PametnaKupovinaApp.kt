@@ -23,10 +23,10 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -654,13 +654,14 @@ private fun AppMenuContent(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(start = AppSpacing.xl, end = AppSpacing.xl, top = AppSpacing.lg, bottom = AppSpacing.sm)
         )
-        // Vodoravno skrolovanje: sa krupnim slovima četiri čipa ne staju u red.
-        Row(
+        // Sa krupnim slovima četiri čipa ne staju u red: prelaze u drugi,
+        // umesto da poslednji ostane odsečen na ivici.
+        FlowRow(
             modifier = Modifier
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = AppSpacing.xl)
                 .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm)
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+            verticalArrangement = Arrangement.spacedBy(AppSpacing.sm)
         ) {
             listOf(
                 ThemeChoice.SYSTEM to R.string.app_theme_system,

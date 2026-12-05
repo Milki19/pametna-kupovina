@@ -19,6 +19,7 @@
     <string name="error_list_not_available">Ovaj spisak više nije dostupan na serveru.</string>
     <string name="error_list_or_item_gone">Traženi spisak ili stavka više ne postoji.</string>
     <string name="error_server_problem">Server trenutno ima problem. Pokušaj ponovo.</string>
+    <string name="error_server_busy">Server je trenutno zauzet. Pokušaj ponovo za nekoliko sekundi.</string>
 
     <!-- Numbers, dates and counts -->
     <string name="format_date_at_time">%1$s u %2$s</string>
