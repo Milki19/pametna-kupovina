@@ -101,7 +101,7 @@ class SaleTest {
                 out.write(body);
             }
         });
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 
@@ -427,6 +427,9 @@ class SaleTest {
      * circle, chain, words and page.
      */
     private void memoryAgreesWithTheDatabase(Double latitude, Double longitude) {
+        // With the memo on (as on the server), the list, the zones and each
+        // place's shops are read once and kept: the answers must not change.
+        SaleCatalog kept = new SaleCatalog(jdbcClient, new CatalogMemo(true, java.time.Clock.systemUTC()));
         for (Integer radius : new Integer[]{300, 3_000, 10_000, 15_000}) {
             for (String chain : new String[]{null, "BLIZU", "DALEKO", "DVAA", "DVAB"}) {
                 for (String words : new String[]{null, "keks", "dvolancani", "nema takvog"}) {
@@ -442,6 +445,13 @@ class SaleTest {
                         }
                         assertThat(saleCatalog.findCategories(filter.withoutCategory()))
                                 .isEqualTo(saleRepository.findCategories(filter.withoutCategory()));
+                        assertThat(kept.findSales(filter, SaleSort.NEAREST, 5, 0))
+                                .isEqualTo(saleRepository.findSales(filter, SaleSort.NEAREST, 5, 0));
+                        assertThat(kept.findCategories(filter.withoutCategory()))
+                                .isEqualTo(saleRepository.findCategories(filter.withoutCategory()));
+                        assertThat(kept.findRetailers(filter.withoutRetailer()))
+                                .usingRecursiveFieldByFieldElementComparatorIgnoringFields("nearestStoreMeters")
+                                .isEqualTo(saleRepository.findRetailers(filter.withoutRetailer()));
                         assertThat(saleCatalog.findRetailers(filter.withoutRetailer()))
                                 .usingRecursiveFieldByFieldElementComparatorIgnoringFields("nearestStoreMeters")
                                 .isEqualTo(saleRepository.findRetailers(filter.withoutRetailer()));
