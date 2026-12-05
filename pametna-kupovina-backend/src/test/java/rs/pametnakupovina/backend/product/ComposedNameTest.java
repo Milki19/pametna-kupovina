@@ -84,7 +84,7 @@ class ComposedNameTest {
                 + row(CELERY, "", "", "129,99")
                 + row(GEL, "Dove", "8710000000024", "499,99")
                 + row(PADS, "Bella", "5900516300018", "189,99"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

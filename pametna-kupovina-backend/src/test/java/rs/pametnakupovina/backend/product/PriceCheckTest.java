@@ -103,7 +103,7 @@ class PriceCheckTest {
         serve("/b.csv", priceList("2379,00"));
         serve("/c.csv", priceList("2499,99"));
         serve("/d.csv", priceList("89,90"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

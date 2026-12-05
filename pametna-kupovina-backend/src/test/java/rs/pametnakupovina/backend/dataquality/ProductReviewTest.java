@@ -105,7 +105,7 @@ class ProductReviewTest {
                 + row("PIVO", BOTTLE, "Zajecarsko", "8606109308928", "84,99")
                 + row("PIVO", DARK, "Zajecarsko", "8606109308935", "89,99")
                 + row("BOMBONE", CANDY, "Vidal", "8412345000028", "119,99"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

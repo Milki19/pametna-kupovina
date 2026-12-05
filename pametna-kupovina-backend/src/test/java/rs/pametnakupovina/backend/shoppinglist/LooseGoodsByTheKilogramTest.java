@@ -106,7 +106,7 @@ class LooseGoodsByTheKilogramTest {
                 out.write(body);
             }
         });
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

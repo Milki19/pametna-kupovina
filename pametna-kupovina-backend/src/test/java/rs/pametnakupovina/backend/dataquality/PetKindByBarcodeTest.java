@@ -98,7 +98,7 @@ class PetKindByBarcodeTest {
                 + row(CAT_POUCH_NAMELESS, CAT_POUCH_BARCODE)
                 + row(DOG_KIBBLE_UNKNOWN, "7613035999992")
                 + row(DOG_TREAT_CALLED_CAT, DOG_TREAT_BARCODE));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 
