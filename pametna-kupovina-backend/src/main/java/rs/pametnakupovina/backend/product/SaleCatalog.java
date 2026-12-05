@@ -18,6 +18,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
 
 /**
@@ -39,6 +40,14 @@ public class SaleCatalog {
 
     /** The copy is read again at least this often (names, review status). */
     static final Duration MAX_AGE = Duration.ofMinutes(5);
+
+    /**
+     * Places whose nearby shops are kept with the copy. The first page of
+     * sales asks three times (items, categories, chains) for the same place,
+     * and a place rounded to a kilometre comes back often; shops change
+     * weekly, so a place's shops live as long as the copy does.
+     */
+    static final int MAX_PLACES = 2_000;
 
     private static final String SALES_SQL = """
             WITH package AS (
@@ -116,6 +125,7 @@ public class SaleCatalog {
     private final Clock clock;
     private final ReentrantLock loading = new ReentrantLock();
     private volatile Snapshot snapshot;
+    private final Map<List<Object>, Nearby> places = new ConcurrentHashMap<>();
 
     @Autowired
     public SaleCatalog(JdbcClient jdbcClient, CatalogMemo memo) {
@@ -161,7 +171,7 @@ public class SaleCatalog {
     /** Same as {@link SaleRepository#findRetailers}: every chain's best, not only the overall best. */
     List<SaleRetailer> findRetailers(SaleRepository.SaleFilter filter) {
         Snapshot sales = current();
-        Located located = locate(filter);
+        Located located = locate(sales, filter);
         Map<String, SaleRetailer> byChain = new LinkedHashMap<>();
         for (Pick pick : chainBest(sales, filter, located)) {
             Sale sale = pick.sale();
@@ -183,6 +193,7 @@ public class SaleCatalog {
     /** The list is read again: the next page reads it anew. */
     public void forget() {
         snapshot = null;
+        places.clear();
     }
 
     // --- what SaleRepository.BEST_SALES does ---
@@ -190,7 +201,7 @@ public class SaleCatalog {
     /** {@code listed}: the best sale of each product, with how many chains have it. */
     private List<Pick> listed(SaleRepository.SaleFilter filter) {
         Snapshot sales = current();
-        List<Pick> chainBest = chainBest(sales, filter, locate(filter));
+        List<Pick> chainBest = chainBest(sales, filter, locate(sales, filter));
         Map<Long, Integer> chains = new HashMap<>();
         Map<Long, Pick> best = new LinkedHashMap<>();
         for (Pick pick : chainBest) {
@@ -293,6 +304,7 @@ public class SaleCatalog {
                 return again;
             }
             Snapshot read = read();
+            places.clear();
             snapshot = read;
             return read;
         } finally {
@@ -334,31 +346,54 @@ public class SaleCatalog {
                         rs.getString("category_code"),
                         rs.getString("category_name")))
                 .list();
-        return new Snapshot(List.copyOf(sales), generation, readAt);
+        return new Snapshot(List.copyOf(sales), zones(), generation, readAt);
     }
 
-    /** The shops in the circle (exact PostGIS distances) and the markets' time zones, read for each page. */
-    private Located locate(SaleRepository.SaleFilter filter) {
+    private Map<Long, ZoneId> zones() {
         Map<Long, ZoneId> zones = new HashMap<>();
         jdbcClient.sql("SELECT id, time_zone FROM app.market")
                 .query((rs, row) -> zones.put(rs.getLong("id"), ZoneId.of(rs.getString("time_zone"))))
                 .list();
+        return Map.copyOf(zones);
+    }
+
+    /**
+     * The shops in the circle (exact PostGIS distances) and the markets' time
+     * zones. Zones come with the copy; a place's shops are read once per copy.
+     */
+    private Located locate(Snapshot sales, SaleRepository.SaleFilter filter) {
+        if (!filter.located()) {
+            return new Located(Map.of(), Map.of(), sales.zones());
+        }
+        List<Object> place = List.of(filter.latitude(), filter.longitude(), filter.radiusMeters());
+        Nearby nearby = memo.enabled() ? places.get(place) : null;
+        if (nearby == null) {
+            nearby = nearby(filter);
+            if (memo.enabled()) {
+                if (places.size() >= MAX_PLACES) {
+                    places.clear();
+                }
+                places.put(place, nearby);
+            }
+        }
+        return new Located(nearby.stores(), nearby.chains(), sales.zones());
+    }
+
+    private Nearby nearby(SaleRepository.SaleFilter filter) {
         Map<Long, Double> stores = new HashMap<>();
         Map<Long, Double> chains = new HashMap<>();
-        if (filter.located()) {
-            jdbcClient.sql(NEARBY_SQL)
-                    .param("latitude", filter.latitude())
-                    .param("longitude", filter.longitude())
-                    .param("radius", filter.radiusMeters())
-                    .query((rs, row) -> {
-                        double meters = rs.getDouble("meters");
-                        stores.put(rs.getLong("id"), meters);
-                        chains.merge(rs.getLong("retailer_id"), meters, Math::min);
-                        return null;
-                    })
-                    .list();
-        }
-        return new Located(stores, chains, zones);
+        jdbcClient.sql(NEARBY_SQL)
+                .param("latitude", filter.latitude())
+                .param("longitude", filter.longitude())
+                .param("radius", filter.radiusMeters())
+                .query((rs, row) -> {
+                    double meters = rs.getDouble("meters");
+                    stores.put(rs.getLong("id"), meters);
+                    chains.merge(rs.getLong("retailer_id"), meters, Math::min);
+                    return null;
+                })
+                .list();
+        return new Nearby(Map.copyOf(stores), Map.copyOf(chains));
     }
 
     private static <T extends Comparable<? super T>> Comparator<T> ascNullsLast() {
@@ -393,7 +428,10 @@ public class SaleCatalog {
         return value.isEmpty() ? null : value;
     }
 
-    private record Snapshot(List<Sale> sales, long generation, Instant readAt) {
+    private record Snapshot(List<Sale> sales, Map<Long, ZoneId> zones, long generation, Instant readAt) {
+    }
+
+    private record Nearby(Map<Long, Double> stores, Map<Long, Double> chains) {
     }
 
     private record Located(Map<Long, Double> stores, Map<Long, Double> chains, Map<Long, ZoneId> zones) {
