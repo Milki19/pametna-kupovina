@@ -704,6 +704,9 @@ internal fun Throwable.toUserMessage(@StringRes fallback: Int): UiText = when (t
         400 -> uiText(R.string.error_check_input)
         401, 403 -> uiText(R.string.error_list_not_available)
         404 -> uiText(R.string.error_list_or_item_gone)
+        // Preopterećen server (503) ili previše zahteva (429): nije kvar,
+        // prolazi za nekoliko sekundi.
+        429, 503 -> uiText(R.string.error_server_busy)
         in 500..599 -> uiText(R.string.error_server_problem)
         else -> uiText(fallback)
     }

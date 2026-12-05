@@ -126,7 +126,6 @@
     <string name="list_error_item_deleted">The item was deleted.</string>
     <string name="list_error_product_no_price">The chosen product has no current price.</string>
     <string name="list_error_paste_empty">Enter at least one item that isn\'t empty.</string>
-    <string name="list_error_item_not_local">The item is no longer on the list on this device.</string>
     <string name="list_error_server_rejected">The server didn\'t accept: %1$s. The other items were sent.</string>
 
     <!-- Matching screen -->

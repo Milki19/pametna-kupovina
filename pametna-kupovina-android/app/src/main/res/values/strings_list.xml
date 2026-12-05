@@ -129,7 +129,6 @@
     <string name="list_error_item_deleted">Stavka je obrisana.</string>
     <string name="list_error_product_no_price">Izabrani proizvod nema aktuelnu cenu.</string>
     <string name="list_error_paste_empty">Unesi bar jednu nepraznu stavku.</string>
-    <string name="list_error_item_not_local">Stavka više nije dostupna na lokalnom spisku.</string>
     <string name="list_error_server_rejected">Server nije prihvatio: %1$s. Ostale stavke su poslate.</string>
 
     <!-- Matching screen -->
