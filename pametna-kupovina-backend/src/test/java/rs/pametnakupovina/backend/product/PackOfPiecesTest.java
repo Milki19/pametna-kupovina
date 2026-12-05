@@ -107,7 +107,7 @@ class PackOfPiecesTest {
         csvServer = HttpServer.create(new InetSocketAddress(0), 0);
         serve("/bottles.csv", BY_THE_BOTTLE);
         serve("/cases.csv", BY_THE_CASE);
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

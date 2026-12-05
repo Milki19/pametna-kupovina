@@ -77,7 +77,7 @@ class PackagingWordsTest {
                 + row("0.33L ZAJECARSKO PIVO SVETLO NB-STAND.-VAR.", "ZAJEČARSKO", "95,00")
                 + row("PIVO ZAJEČARSKO CRNO 0,33L NPB", "ZAJEČARSKO", "99,99"));
         serve("/univerexport.csv", HEADER + row("PIVO ZAJEČARSKO 0.33L NB", "ZAJECARS", "79,99"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

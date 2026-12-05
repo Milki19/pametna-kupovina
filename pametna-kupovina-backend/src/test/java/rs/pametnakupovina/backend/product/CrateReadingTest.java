@@ -107,7 +107,7 @@ class CrateReadingTest {
         serve("/first.csv", singles("94,99", "132,99", "150,00"));
         serve("/second.csv", singles("89,99", "129,99", "145,00"));
         serve("/cases.csv", cases());
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

@@ -127,7 +127,7 @@ class MergeSuggestionMeaningTest {
         csvServer = HttpServer.create(new InetSocketAddress(0), 0);
         serve("/first.csv", HEADER + row(GUMMY, "8412345000011", "129,99"));
         serve("/second.csv", HEADER + row(CANDY, "8412345000028", "119,99"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

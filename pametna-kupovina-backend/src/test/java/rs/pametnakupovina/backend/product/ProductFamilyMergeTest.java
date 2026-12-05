@@ -106,7 +106,7 @@ class ProductFamilyMergeTest {
         serve("/second.csv", SECOND_CHAIN);
         serve("/glued-blocks.csv", GLUED_BLOCKS);
         serve("/plain-blocks.csv", PLAIN_BLOCKS);
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

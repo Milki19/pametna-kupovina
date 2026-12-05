@@ -163,7 +163,7 @@ class GenericProductTypeTest {
         csvServer = HttpServer.create(new InetSocketAddress(0), 0);
         serve("/generic.csv", csv);
         serve("/frozen.csv", frozenOnly);
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 

@@ -79,7 +79,7 @@ class ProductDisplayNameTest {
         serve("/shop.csv", HEADER
                 + row("PIVO", "Pivo Zaječarsko limenka 0,5l", "Zajecarsko", "8600649000014", "89,99")
                 + row("KOZMETIKA", CODED_GEL, "Dove", "8710000000017", "499,99"));
-        csvServer.setExecutor(Executors.newSingleThreadExecutor());
+        csvServer.setExecutor(Executors.newSingleThreadExecutor(Thread.ofPlatform().daemon().factory()));
         csvServer.start();
     }
 
