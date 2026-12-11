@@ -91,7 +91,7 @@ class PurchaseProgressTest {
     }
 }
 
-private fun purchaseScenario(items: List<rs.pametnakupovina.app.data.network.RecommendationItemDto>) =
+internal fun purchaseScenario(items: List<rs.pametnakupovina.app.data.network.RecommendationItemDto>) =
     rs.pametnakupovina.app.data.network.OptimizationScenarioDto(
         type = rs.pametnakupovina.app.data.network.RecommendationScenarioTypeDto.RECOMMENDED_BALANCE,
         available = true, complete = false, explanation = "Test",

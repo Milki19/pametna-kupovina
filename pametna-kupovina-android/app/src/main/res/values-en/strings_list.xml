@@ -191,4 +191,7 @@
     <string name="list_clear_all_title">Clear the whole list?</string>
     <string name="list_clear_all_text">%1$s will be removed from the list. This cannot be undone.</string>
     <string name="list_clear_all_confirm">Clear all</string>
+    <string name="list_bought_by">Bought · %1$s</string>
+    <string name="list_trip_title">%1$s is shopping</string>
+    <string name="list_trip_hint">Whatever you add to the list now reaches their phone right away.</string>
 </resources>

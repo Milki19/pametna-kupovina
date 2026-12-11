@@ -146,6 +146,27 @@ interface ShoppingApiService {
     @POST("api/v1/accounts/join")
     suspend fun joinHousehold(@Body request: JoinRequestDto): AccountStateDto
 
+    @GET("api/v1/accounts/household")
+    suspend fun getHousehold(): HouseholdDto
+
+    @PUT("api/v1/accounts/household/me")
+    suspend fun renameHouseholdMember(@Body request: HouseholdRenameRequestDto): HouseholdDto
+
+    @GET("api/v1/accounts/household/live")
+    suspend fun getHouseholdLive(@Query("after") after: Long?): HouseholdLiveDto
+
+    @POST("api/v1/shopping-lists/{listId}/trip")
+    suspend fun startShoppingTrip(
+        @Path("listId") listId: Long,
+        @Body request: ShoppingTripRequestDto
+    ): ShoppingTripDto
+
+    @PUT("api/v1/accounts/household/trip")
+    suspend fun updateShoppingTrip(@Body request: ShoppingTripRequestDto): ShoppingTripDto
+
+    @DELETE("api/v1/accounts/household/trip")
+    suspend fun endShoppingTrip()
+
     @POST("api/v1/shopping-lists")
     suspend fun createShoppingList(
         @Body request: CreateShoppingListRequestDto

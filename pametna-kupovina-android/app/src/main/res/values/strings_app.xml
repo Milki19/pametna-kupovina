@@ -60,7 +60,6 @@
     <!-- Household -->
     <string name="household_title">Domaćinstvo</string>
     <string name="household_qr_description">QR kod za pridruživanje domaćinstvu</string>
-    <string name="household_code_validity">Važi 15 minuta</string>
     <string name="household_join_instructions">Neka ukućanin u svojoj aplikaciji otvori Meni → Domaćinstvo → Pridruži se i skenira ovaj kod. Na iPhone-u ga skenira kamerom, pa se otvara web verzija.</string>
     <string name="household_intro">Ukućani dele isti spisak, račune i kartice. Kad se neko pridruži, sve što je imao na svom telefonu prelazi u zajedničko.</string>
     <string name="household_invite">Pozovi ukućanina</string>
@@ -71,6 +70,69 @@
     <string name="household_scan_failed">Skener nije uspeo da se otvori. Probaj ponovo.</string>
     <string name="household_joined">Sada delite spisak, račune i kartice.</string>
     <string name="household_not_a_code">To nije kod za domaćinstvo.</string>
+    <string name="household_someone">Ukućanin</string>
+    <string name="household_load_failed">Domaćinstvo se nije učitalo. Proveri internet i probaj ponovo.</string>
+    <string name="household_alone_title">Samo ti, za sada</string>
+    <string name="household_shared_intro">Delite spisak, račune i kartice. Kad je neko u prodavnici, ovde se vidi gde je i dokle je stigao.</string>
+    <plurals name="household_members_count">
+        <item quantity="one">%d ukućanin</item>
+        <item quantity="few">%d ukućana</item>
+        <item quantity="other">%d ukućana</item>
+    </plurals>
+    <plurals name="household_shopping_now">
+        <item quantity="one">%d u kupovini</item>
+        <item quantity="few">%d u kupovini</item>
+        <item quantity="other">%d u kupovini</item>
+    </plurals>
+    <string name="household_members_header">Članovi domaćinstva</string>
+    <string name="household_me">Ti</string>
+    <string name="household_member_actions">Opcije za %1$s</string>
+    <string name="household_set_my_name">Upiši svoje ime za ukućane</string>
+    <string name="household_rename">Promeni ime</string>
+    <string name="household_rename_title">Kako da te ukućani vide?</string>
+    <string name="household_rename_hint">Ime vide samo ukućani, u obaveštenjima i na spisku. Može i nadimak.</string>
+    <string name="household_rename_placeholder">npr. Tata</string>
+    <string name="household_rename_too_long">Najviše 24 znaka.</string>
+    <string name="household_rename_failed">Ime nije sačuvano. Proveri internet i probaj ponovo.</string>
+    <string name="household_remove">Ukloni iz domaćinstva</string>
+    <string name="household_remove_title">Ukloniti: %1$s?</string>
+    <string name="household_remove_text">Taj telefon odmah gubi pristup zajedničkom spisku, računima i karticama. Može ponovo da se pridruži novim kodom.</string>
+    <string name="household_remove_confirm">Ukloni</string>
+    <string name="household_remove_failed">Telefon nije uklonjen. Probaj ponovo.</string>
+    <string name="household_trip_on">U kupovini</string>
+    <string name="household_trip_at">U kupovini: %1$s</string>
+    <string name="household_trip_progress">%1$d od %2$d</string>
+    <string name="household_seen_now">U aplikaciji upravo sada</string>
+    <string name="household_seen_minutes">Poslednji put pre %1$d min</string>
+    <string name="household_seen_hours">Poslednji put pre %1$d h</string>
+    <string name="household_seen_days">Poslednji put pre %1$d d</string>
+    <string name="household_seen_unknown">Telefon se još nije javio</string>
+    <string name="household_invite_title">Pozovi ukućanina</string>
+    <string name="household_code_expires_in">Kod ističe za %1$s</string>
+    <string name="household_code_expired">Kod je istekao. Napravi novi.</string>
+    <string name="household_share_invite">Pošalji poziv</string>
+    <string name="household_share_text">Pridruži se mom domaćinstvu u Pametnoj kupovini (link važi 15 minuta): %1$s</string>
+    <string name="household_join_title">Imaš poziv od ukućanina?</string>
+    <string name="household_join_hint">Skeniraj QR kod sa njegovog telefona.</string>
+    <string name="household_notifications_header">Obaveštenja</string>
+    <string name="household_notify_adds_title">Dok sam u kupovini</string>
+    <string name="household_notify_adds_text">Javi odmah šta ukućani dodaju ili skinu sa spiska.</string>
+    <string name="household_notify_trips_title">Kad ukućanin krene u kupovinu</string>
+    <string name="household_notify_trips_text">Javi kad neko krene i kad završi, da stigneš da dodaš šta fali.</string>
+    <string name="household_notifications_privacy">Obaveštenja ne idu preko Google-a ni drugih servisa: telefon sam pita naš server. Kad ukućanin krene u kupovinu, obaveštenje može da kasni do 15 minuta.</string>
+    <string name="household_leave">Napusti domaćinstvo</string>
+    <string name="household_leave_hint">Izlazak briše podatke sa ovog telefona; zajednički spisak, računi i kartice ostaju ukućanima.</string>
+    <string name="household_channel_list">Izmene spiska tokom kupovine</string>
+    <string name="household_channel_trips">Ukućani u kupovini</string>
+    <string name="household_channel_shopping">Kupovina u toku</string>
+    <string name="household_shopping_ongoing_title">Kupovina u toku</string>
+    <string name="household_shopping_ongoing_text">Ukućani vide dokle je kupovina stigla, a ti odmah vidiš šta dodaju.</string>
+    <string name="household_notice_added">Dodato na spisak: %1$s</string>
+    <string name="household_notice_removed">Skinuto sa spiska: %1$s</string>
+    <string name="household_notice_and_more">" i još %1$d"</string>
+    <string name="household_notice_trip_started">U kupovini je. Dodaj na spisak ako nešto fali.</string>
+    <string name="household_notice_trip_started_at">U kupovini: %1$s. Dodaj na spisak ako nešto fali.</string>
+    <string name="household_notice_trip_ended">Kupovina završena: kupljeno %1$d od %2$d.</string>
 
     <!-- Time and stops -->
     <string name="trip_title">Vreme i prevoz</string>

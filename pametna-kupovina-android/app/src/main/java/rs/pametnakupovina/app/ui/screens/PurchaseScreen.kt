@@ -29,6 +29,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import rs.pametnakupovina.app.data.purchase.PurchaseGroup
 import rs.pametnakupovina.app.data.purchase.boughtOnList
+import rs.pametnakupovina.app.data.purchase.addedAfterPlan
+import rs.pametnakupovina.app.data.purchase.ListEntry
 import rs.pametnakupovina.app.data.purchase.group
 import rs.pametnakupovina.app.ui.components.LocalBottomBarInset
 import androidx.compose.animation.core.EaseOutCubic
@@ -463,6 +465,9 @@ private fun PurchaseInProgress(
     var confirmRemoveId by rememberSaveable(session?.id) { mutableStateOf<Long?>(null) }
     val listEntries by viewModel.listEntries.collectAsStateWithLifecycle()
     val onList = listEntries?.let { entries -> session?.boughtOnList(entries) }
+    val addedBy by viewModel.addedBy.collectAsStateWithLifecycle()
+    // Ukućani vide ko je u kojoj radnji i dokle je stigao (samo u domaćinstvu).
+    LaunchedEffect(session) { session?.let(viewModel::shareTrip) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val resources = context.resources
@@ -666,6 +671,19 @@ private fun PurchaseInProgress(
                                 )
                             )
                         }
+                    )
+                }
+            }
+
+            val added = listEntries?.let { session.addedAfterPlan(it) }.orEmpty()
+            if (added.isNotEmpty()) {
+                item(key = "added-after-plan") {
+                    AddedAfterPlanSection(
+                        entries = added,
+                        session = session,
+                        archived = archived,
+                        addedBy = addedBy,
+                        onBought = { itemId, bought -> viewModel.extraBought(session.id, itemId, bought) }
                     )
                 }
             }
@@ -1007,6 +1025,71 @@ private fun PurchaseStoreSection(
         GlassCard(modifier = Modifier.fillMaxWidth()) {
             Column {
                 GroupedItemRows("store-${store.storeId}", products, session, archived, onStatus, onDetails, onRemoveFromList, onReportMissing)
+            }
+        }
+    }
+}
+
+/**
+ * Šta je ukućanin dodao na spisak posle plana, i dok je kupovina trajala.
+ * Plan za njih nema radnju ni cenu; kupac ih samo štiklira, a posle
+ * kupovine se kupljeno skida sa spiska kao i ostalo.
+ */
+@Composable
+private fun AddedAfterPlanSection(
+    entries: List<ListEntry>,
+    session: PurchaseSession,
+    archived: Boolean,
+    addedBy: Map<Long, String?>,
+    onBought: (Long, Boolean) -> Unit
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(AppSpacing.sm),
+        modifier = Modifier.testTag("purchase-added-after-plan")
+    ) {
+        SectionHeader(stringResource(R.string.purchase_added_after_plan_header), trailing = entries.size.toString())
+        Text(
+            stringResource(R.string.purchase_added_after_plan_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        GlassCard(modifier = Modifier.fillMaxWidth()) {
+            Column {
+                entries.forEach { entry ->
+                    val itemId = entry.itemId ?: return@forEach
+                    val bought = session.progress[itemId]?.status == PurchaseStatus.PURCHASED
+                    val interaction = remember { MutableInteractionSource() }
+                    val who = addedBy[itemId]
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 56.dp)
+                            .toggleable(
+                                value = bought,
+                                enabled = !archived,
+                                role = Role.Checkbox,
+                                interactionSource = interaction,
+                                indication = LocalIndication.current,
+                                onValueChange = { onBought(itemId, it) }
+                            )
+                            .padding(horizontal = AppSpacing.sm)
+                            .testTag("purchase-added-$itemId")
+                    ) {
+                        BoughtCheck(bought, interaction)
+                        Column(modifier = Modifier.weight(1f)) {
+                            StrikeText(entry.name, bought)
+                            if (addedBy.containsKey(itemId)) {
+                                Text(
+                                    if (who.isNullOrBlank()) stringResource(R.string.purchase_added_by_someone)
+                                    else stringResource(R.string.purchase_added_by, who),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

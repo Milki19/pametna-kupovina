@@ -123,4 +123,8 @@
         <item quantity="few">Sklonjene %d stavke sa spiska</item>
         <item quantity="other">Sklonjeno %d stavki sa spiska</item>
     </plurals>
+    <string name="purchase_added_after_plan_header">Dodato posle plana</string>
+    <string name="purchase_added_after_plan_hint">Ukućani su ovo dodali na spisak posle plana. Plan za njih nema radnju ni cenu; štikliraj kad kupiš.</string>
+    <string name="purchase_added_by">Od: %1$s</string>
+    <string name="purchase_added_by_someone">Od ukućana</string>
 </resources>

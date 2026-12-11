@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import rs.pametnakupovina.app.R
+import rs.pametnakupovina.app.data.household.TripSharing
 import rs.pametnakupovina.app.data.purchase.*
 import rs.pametnakupovina.app.data.network.*
 import rs.pametnakupovina.app.text.UiText
@@ -24,7 +25,8 @@ class PurchaseViewModel @Inject constructor(
     private val repository: PurchaseRepository,
     private val missingReporter: MissingProductReporter,
     private val listClearer: ShoppingListClearer,
-    private val listItems: ShoppingListItems
+    private val listItems: ShoppingListItems,
+    private val tripSharing: TripSharing = TripSharing.None
 ) : ViewModel() {
     /** Glavni spisak kakav je sada; null dok se ne učita, da se dugme ne pojavi pa nestane. */
     val listEntries = listItems.observe()
@@ -108,7 +110,14 @@ class PurchaseViewModel @Inject constructor(
         onDone(itemIds.size)
     }
 
-    fun archive(id: String, archived: Boolean) = action { repository.archive(id, archived) }
+    fun archive(id: String, archived: Boolean) = action {
+        repository.archive(id, archived)
+        if (archived) {
+            // Ukućani čuju kako se završilo; bez mreže servis to javi sam kad stigne.
+            tripJob?.cancel()
+            runCatching { tripSharing.end() }
+        }
+    }
 
     /** Posle kupovine: spisak se prazni, a kupac ide na njega da počne nov. */
     fun startNewList(onDone: () -> Unit) = action {
@@ -133,6 +142,54 @@ class PurchaseViewModel @Inject constructor(
             }
         }
     }
+
+    /** Ko je u domaćinstvu dodao koju stavku, za oznaku „od Tate". */
+    val addedBy = tripSharing.addedBy
+
+    /** Štiklira stavku koju je ukućanin dodao posle plana. */
+    fun extraBought(id: String, itemId: Long, bought: Boolean) = action {
+        repository.setExtraBought(id, itemId, bought)
+    }
+
+    private var tripJob: kotlinx.coroutines.Job? = null
+    private var tripStartedFor: String? = null
+    private var tripStarting = false
+
+    /**
+     * Kupovina je otvorena: ukućani vide ko je u kojoj radnji i dokle je
+     * stigao. Najava ide jednom po kupovini, napredak posle svake promene
+     * (sa malim zastojem, da deset brzih štikliranja bude jedan poziv).
+     */
+    fun shareTrip(session: PurchaseSession) {
+        if (session.archivedAt != null || tripStarting) return
+        if (tripStartedFor != session.id) {
+            tripStarting = true
+            viewModelScope.launch {
+                try {
+                    if (tripSharing.start(session)) tripStartedFor = session.id
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Bez mreže: pokušava se pri sledećoj promeni.
+                } finally {
+                    tripStarting = false
+                }
+            }
+            return
+        }
+        tripJob?.cancel()
+        tripJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(1_500)
+            try {
+                tripSharing.update(session)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                // Servis javlja napredak na dva minuta, i kad mreža dođe.
+            }
+        }
+    }
+
     private fun action(block: suspend () -> Unit) {
         viewModelScope.launch {
             _message.value = null

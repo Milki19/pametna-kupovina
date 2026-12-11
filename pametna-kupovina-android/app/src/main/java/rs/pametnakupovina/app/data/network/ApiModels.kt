@@ -425,6 +425,82 @@ data class JoinRequestDto(
     val code: String
 )
 
+/** Telefoni jednog naloga; [shared] kad ih ima više od jednog. */
+@Serializable
+data class HouseholdDto(
+    val shared: Boolean = false,
+    val members: List<HouseholdMemberDto> = emptyList()
+)
+
+/**
+ * Ukućanin: [name] mu je dalo domaćinstvo („Tata"), [deviceName] je telefon
+ * sam o sebi („Pixel 8"); [trip] je prodavnica u kojoj je sada.
+ */
+@Serializable
+data class HouseholdMemberDto(
+    val deviceId: Long,
+    val name: String? = null,
+    val deviceName: String? = null,
+    val me: Boolean = false,
+    val lastSeenAt: String? = null,
+    val trip: ShoppingTripDto? = null
+)
+
+@Serializable
+data class ShoppingTripDto(
+    val deviceId: Long,
+    val who: String? = null,
+    val me: Boolean = false,
+    val listId: String? = null,
+    val storeId: Long? = null,
+    val storeLabel: String? = null,
+    val itemsTotal: Int = 0,
+    val boughtItemIds: List<Long> = emptyList(),
+    val missingItemIds: List<Long> = emptyList(),
+    val startedAt: String? = null,
+    val heartbeatAt: String? = null
+)
+
+@Serializable
+enum class HouseholdEventKind { ITEM_ADDED, ITEM_REMOVED, TRIP_STARTED, TRIP_ENDED }
+
+@Serializable
+data class HouseholdEventDto(
+    val id: Long,
+    val kind: HouseholdEventKind,
+    val deviceId: Long? = null,
+    val who: String? = null,
+    val listId: String? = null,
+    val itemId: Long? = null,
+    val itemName: String? = null,
+    val storeLabel: String? = null,
+    val boughtCount: Int? = null,
+    val itemsTotal: Int? = null,
+    val at: String? = null
+)
+
+/** Šta se desilo posle [latestEventId] koji je telefon poslao, i ko je sada u kupovini. */
+@Serializable
+data class HouseholdLiveDto(
+    val latestEventId: Long = 0,
+    val events: List<HouseholdEventDto> = emptyList(),
+    val trips: List<ShoppingTripDto> = emptyList()
+)
+
+@Serializable
+data class ShoppingTripRequestDto(
+    val storeId: Long? = null,
+    val storeLabel: String? = null,
+    val itemsTotal: Int? = null,
+    val boughtItemIds: List<Long>? = null,
+    val missingItemIds: List<Long>? = null
+)
+
+@Serializable
+data class HouseholdRenameRequestDto(
+    val name: String?
+)
+
 @Serializable
 data class CanonicalProductSearchPageDto(
     val query: String,

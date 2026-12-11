@@ -1,5 +1,13 @@
 package rs.pametnakupovina.app.ui
 
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
+import rs.pametnakupovina.app.data.household.HouseholdRepository
+import rs.pametnakupovina.app.data.network.HouseholdEventKind
+import rs.pametnakupovina.app.data.network.ShoppingTripDto
+
 import android.os.SystemClock
 import androidx.annotation.StringRes
 import androidx.lifecycle.SavedStateHandle
@@ -12,7 +20,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import rs.pametnakupovina.app.location.Coordinates
 import rs.pametnakupovina.app.location.FusedLocationProvider
@@ -57,8 +64,39 @@ data class ShoppingListUiState(
 @HiltViewModel
 class ShoppingListViewModel @Inject constructor(
     private val repository: ShoppingRepository,
-    private val syncScheduler: SyncScheduler
+    private val syncScheduler: SyncScheduler,
+    private val household: HouseholdRepository
 ) : ViewModel() {
+
+    /** Ukućani koji su sada u kupovini (bez ovog telefona). */
+    private val _trips = MutableStateFlow<List<ShoppingTripDto>>(emptyList())
+    val trips: StateFlow<List<ShoppingTripDto>> = _trips.asStateFlow()
+
+    /**
+     * Dok je spisak na ekranu, a telefon u domaćinstvu: na 15 sekundi pita ko
+     * je u kupovini i šta je kupio, a kad ukućanin nešto doda ili skine,
+     * spisak se osveži sam. Van domaćinstva ne radi ništa.
+     */
+    fun watchHousehold(): Job = viewModelScope.launch {
+        // Ukućanin se možda pridružio ovom telefonu; to se zna tek od servera.
+        if (!household.settings.first().shared) runCatching { household.household() }
+        while (isActive) {
+            if (household.settings.first().shared) {
+                try {
+                    val live = household.poll()
+                    _trips.value = live.trips.filterNot { it.me }
+                    if (live.events.any { it.kind == HouseholdEventKind.ITEM_ADDED || it.kind == HouseholdEventKind.ITEM_REMOVED }) {
+                        repository.synchronizeAndRefresh()
+                    }
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Exception) {
+                    // Bez mreže: sledeći krug.
+                }
+            }
+            delay(HOUSEHOLD_POLL_MS)
+        }
+    }
 
     private val _uiState = MutableStateFlow(ShoppingListUiState())
     val uiState: StateFlow<ShoppingListUiState> = _uiState.asStateFlow()
@@ -720,3 +758,5 @@ private const val REMEMBERED_FOR_MILLIS = 10 * 60 * 1000L
 /** „Samo radnje do 1 km": nudi se kad je plan peške duži od pola sata. */
 internal const val NEAR_ONLY_METERS = 1_000
 internal const val LONG_WALK_SECONDS = 30 * 60L
+
+private const val HOUSEHOLD_POLL_MS = 15_000L

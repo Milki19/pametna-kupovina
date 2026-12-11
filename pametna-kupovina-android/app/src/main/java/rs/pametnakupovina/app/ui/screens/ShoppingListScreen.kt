@@ -97,6 +97,7 @@ import rs.pametnakupovina.app.ui.components.GlassCard
 import rs.pametnakupovina.app.ui.components.AppTopBar
 import rs.pametnakupovina.app.ui.components.LoadingState
 import rs.pametnakupovina.app.ui.components.NoticeBanner
+import rs.pametnakupovina.app.data.network.ShoppingTripDto
 import rs.pametnakupovina.app.ui.components.TitleAction
 import rs.pametnakupovina.app.ui.components.LocalBottomBarInset
 import rs.pametnakupovina.app.ui.components.PrimaryActionButton
@@ -128,10 +129,14 @@ fun ShoppingListScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    // Zajednički spisak: ono što je ukućanin dodao vidi se po povratku.
+    // Zajednički spisak: ono što je ukućanin dodao vidi se po povratku,
+    // a dok je spisak otvoren, i ko je u kupovini i šta je već kupio.
+    val trips by viewModel.trips.collectAsStateWithLifecycle()
+    val someone = stringResource(R.string.household_someone)
     LifecycleResumeEffect(viewModel) {
         viewModel.refreshOnReturn()
-        onPauseOrDispose { }
+        val watching = viewModel.watchHousehold()
+        onPauseOrDispose { watching.cancel() }
     }
 
     // A snackbar rather than a card above the list, so reporting what was
@@ -249,6 +254,12 @@ fun ShoppingListScreen(
                     )
                 }
 
+                trips.forEach { trip ->
+                    item(key = "trip-${trip.deviceId}") {
+                        HouseholdTripBanner(trip, Modifier.padding(bottom = AppSpacing.lg))
+                    }
+                }
+
                 state.errorMessage?.let { message ->
                     item(key = "error") {
                         NoticeBanner(
@@ -310,7 +321,12 @@ fun ShoppingListScreen(
                             onDelete = { removingId = item.localId },
                             onOpenProduct = onOpenProduct,
                             onOpenFamily = { familyId -> viewModel.openFamilyPrices(familyId, onOpenProduct) },
-                            modifier = Modifier.padding(bottom = 10.dp)
+                            modifier = Modifier.padding(bottom = 10.dp),
+                            boughtBy = item.remoteId?.let { id ->
+                                trips.firstOrNull { id in it.boughtItemIds }?.let { trip ->
+                                    trip.who?.takeIf { it.isNotBlank() } ?: someone
+                                }
+                            }
                         )
                     }
                 }
@@ -603,6 +619,32 @@ private fun EmptyList(modifier: Modifier = Modifier) {
  * Naziv, pravilo i status levo, količina desno. Dodir na karticu otvara
  * izmenu. Kad je količina 1, minus postaje kanta i briše stavku.
  */
+/** „Tata je u kupovini: Maxi · 3 od 8. Šta dodaš, stiže odmah." */
+@Composable
+private fun HouseholdTripBanner(trip: ShoppingTripDto, modifier: Modifier = Modifier) {
+    val who = trip.who?.takeIf { it.isNotBlank() } ?: stringResource(R.string.household_someone)
+    GlassCard(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("list-trip-${trip.deviceId}")
+    ) {
+        Row(
+            modifier = Modifier.padding(AppSpacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(AppSpacing.md)
+        ) {
+            AppIcon(R.drawable.ic_shopping_cart, contentDescription = null)
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.list_trip_title, who), style = MaterialTheme.typography.titleSmall)
+                Text(tripStatus(trip), style = MaterialTheme.typography.bodySmall)
+                Text(stringResource(R.string.list_trip_hint), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
 @Composable
 private fun DraftItemRow(
     item: DraftItemEntity,
@@ -612,7 +654,8 @@ private fun DraftItemRow(
     onDelete: () -> Unit,
     onOpenProduct: (Long) -> Unit,
     onOpenFamily: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    boughtBy: String? = null
 ) {
     val attention = if (item.syncError != null) {
         stringResource(R.string.list_status_not_sent) to StatusTone.ERROR
@@ -663,6 +706,11 @@ private fun DraftItemRow(
             attention?.let { (text, tone) ->
                 Spacer(Modifier.size(1.dp))
                 StatusPill(text, tone)
+            }
+            // Ukućanin u kupovini ga je već štiklirao: ne kupuj dvaput.
+            boughtBy?.let { who ->
+                Spacer(Modifier.size(1.dp))
+                StatusPill(stringResource(R.string.list_bought_by, who), StatusTone.POSITIVE)
             }
         }
     }

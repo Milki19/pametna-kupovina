@@ -74,12 +74,24 @@ data class BoughtOnList(val removable: Set<Long>, val remaining: List<String>)
  * sledeći put. Stavka dodata na spisak posle plana takođe ostaje.
  */
 fun PurchaseSession.boughtOnList(list: List<ListEntry>): BoughtOnList {
+    val planned = snapshot.scenario.items.map { it.itemId }.toSet()
     val bought = snapshot.scenario.items
         .filter { progress[it.itemId]?.status == PurchaseStatus.PURCHASED }
         .map { it.itemId }
-        .toSet()
+        .toSet() +
+        // Dodato posle plana i štiklirano u kupovini.
+        progress.filter { it.key !in planned && it.value.status == PurchaseStatus.PURCHASED }.keys
     val removable = list.mapNotNull { it.itemId }.filter { it in bought }.toSet()
     return BoughtOnList(removable, list.filter { it.itemId == null || it.itemId !in removable }.map { it.name })
+}
+
+/**
+ * Stavke sa spiska koje plan ne zna: ukućanin ih je dodao posle plana (ili
+ * dok je kupovina trajala). Nesinhronizovane (bez broja) se ne prikazuju.
+ */
+fun PurchaseSession.addedAfterPlan(list: List<ListEntry>): List<ListEntry> {
+    val planned = snapshot.scenario.items.map { it.itemId }.toSet()
+    return list.filter { it.itemId != null && it.itemId !in planned }
 }
 
 /** Gde stavka stoji u kupovini: gore ono što još treba, dole sklopljeno kupljeno i preskočeno. */

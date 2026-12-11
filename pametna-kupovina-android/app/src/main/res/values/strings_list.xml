@@ -199,4 +199,7 @@
     <string name="list_clear_all_title">Obrisati ceo spisak?</string>
     <string name="list_clear_all_text">Sa spiska se briše %1$s. Ovo ne može da se vrati.</string>
     <string name="list_clear_all_confirm">Obriši sve</string>
+    <string name="list_bought_by">Kupljeno · %1$s</string>
+    <string name="list_trip_title">%1$s je u kupovini</string>
+    <string name="list_trip_hint">Šta sada dodaš na spisak, stiže odmah u kupovinu.</string>
 </resources>

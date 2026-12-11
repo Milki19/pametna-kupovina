@@ -66,6 +66,27 @@ class PurchaseRepository @Inject constructor(
         }
     }
 
+    suspend fun get(id: String): PurchaseSession? = dao.get(id)?.let(::decode)
+
+    /**
+     * Stavka koju je ukućanin dodao posle plana nema mesto u snimku plana,
+     * pa se njen „kupljeno" pamti posebno, pod brojem stavke sa spiska.
+     */
+    suspend fun setExtraBought(id: String, itemId: Long, bought: Boolean) {
+        database.withTransaction {
+            val session = dao.get(id)?.let(::decode) ?: throw UserFacingException(uiText(R.string.purchase_error_not_found))
+            requireUser(session.archivedAt == null) { uiText(R.string.purchase_error_archived) }
+            require(session.snapshot.scenario.items.none { it.itemId == itemId })
+            val updated = if (bought) {
+                session.progress + (itemId to PurchaseItemProgress(status = PurchaseStatus.PURCHASED, boughtPackages = 1.0))
+            } else {
+                session.progress - itemId
+            }
+            dao.updateProgress(id, json.encodeToString(updated),
+                updated.values.count { it.status == PurchaseStatus.PURCHASED })
+        }
+    }
+
     suspend fun archive(id: String, archived: Boolean) {
         database.withTransaction {
             requireUser(dao.get(id) != null) { uiText(R.string.purchase_error_not_found) }

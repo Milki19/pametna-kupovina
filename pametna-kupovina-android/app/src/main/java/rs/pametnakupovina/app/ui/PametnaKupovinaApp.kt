@@ -106,7 +106,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import rs.pametnakupovina.app.R
 import rs.pametnakupovina.app.ui.components.AppSpacing
 import rs.pametnakupovina.app.ui.screens.AboutDialog
-import rs.pametnakupovina.app.ui.screens.HouseholdDialog
+import rs.pametnakupovina.app.ui.screens.HouseholdScreen
 import rs.pametnakupovina.app.ui.screens.TripCostScreen
 import rs.pametnakupovina.app.ui.screens.DashboardScreen
 import rs.pametnakupovina.app.ui.screens.LocationScreen
@@ -131,6 +131,7 @@ private object Route {
     const val HISTORY = "purchases"
     const val SALES = "sales"
     const val TRIP_COSTS = "trip-costs"
+    const val HOUSEHOLD = "household"
 
     fun matching(listId: Long) = "matching/$listId"
     fun location(listId: Long) = "location/$listId"
@@ -177,7 +178,6 @@ fun PametnaKupovinaApp(
     val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
     var showMenu by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
-    var showHousehold by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     // Ishod učitavanja računa se javlja na početnom ekranu, kao i skeniranje.
     val pickReceiptFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -209,13 +209,6 @@ fun PametnaKupovinaApp(
         )
     }
 
-    if (showHousehold) {
-        HouseholdDialog(
-            onDismiss = { showHousehold = false },
-            onJoined = receiptViewModel::refresh
-        )
-    }
-
     BackHandler(enabled = showMenu) { showMenu = false }
     val menuContent: @Composable () -> Unit = {
             AppMenuContent(
@@ -237,7 +230,7 @@ fun PametnaKupovinaApp(
                 },
                 onHousehold = {
                     showMenu = false
-                    showHousehold = true
+                    navController.navigate(Route.HOUSEHOLD) { launchSingleTop = true }
                 },
                 onTripCosts = {
                     showMenu = false
@@ -286,6 +279,16 @@ fun PametnaKupovinaApp(
             // Cena vremena, kilometra i stajanja: iz menija, sa polazne tačke i iz plana.
             composable(Route.TRIP_COSTS) {
                 TripCostScreen(onBack = navController::popBackStack)
+            }
+
+            // Ko je u domaćinstvu i ko je sada u kupovini; poziv i obaveštenja.
+            composable(Route.HOUSEHOLD) {
+                HouseholdScreen(
+                    onBack = navController::popBackStack,
+                    onJoined = receiptViewModel::refresh,
+                    // Izlazak ide kroz isto brisanje kao do sada (O aplikaciji).
+                    onLeave = { showAbout = true }
+                )
             }
 
             composable(Route.SALES) {

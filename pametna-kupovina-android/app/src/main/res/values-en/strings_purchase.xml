@@ -118,4 +118,8 @@
         <item quantity="one">%d item taken off the list</item>
         <item quantity="other">%d items taken off the list</item>
     </plurals>
+    <string name="purchase_added_after_plan_header">Added after the plan</string>
+    <string name="purchase_added_after_plan_hint">The household added these to the list after the plan. The plan has no shop or price for them; tick them when you buy them.</string>
+    <string name="purchase_added_by">Added by %1$s</string>
+    <string name="purchase_added_by_someone">Added by a household member</string>
 </resources>
