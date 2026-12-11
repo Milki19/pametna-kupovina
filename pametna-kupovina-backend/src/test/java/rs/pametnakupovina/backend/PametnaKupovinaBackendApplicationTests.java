@@ -3764,14 +3764,15 @@ class PametnaKupovinaBackendApplicationTests {
         )).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Spisak nije pronađen");
 
+        // Obrisan spisak nestaje iz baze, ne samo iz prikaza (10.12.2026).
         assertThat(jdbcClient.sql("""
-                        SELECT active
+                        SELECT COUNT(*)
                         FROM app.shopping_list
                         WHERE id = ?
                         """)
                 .param(1, firstList.id())
-                .query(Boolean.class)
-                .single()).isFalse();
+                .query(Long.class)
+                .single()).isZero();
 
         assertThat(shoppingListService.findAll(callers.account(secondClientToken)))
                 .extracting(ShoppingListSummary::id)

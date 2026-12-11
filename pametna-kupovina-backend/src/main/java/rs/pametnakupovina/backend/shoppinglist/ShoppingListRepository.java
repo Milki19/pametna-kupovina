@@ -617,10 +617,11 @@ public class ShoppingListRepository {
             Long listId,
             long accountId
     ) {
+        // Brisanje je brisanje: spisak i njegove stavke (ON DELETE CASCADE)
+        // nestaju iz baze, kako politika privatnosti kaže. Do 10.12.2026 je
+        // spisak samo sakrivan (active = FALSE); takve briše PersonalDataCleanup.
         int updatedRows = jdbcClient.sql("""
-                        UPDATE app.shopping_list
-                        SET active = FALSE,
-                            updated_at = NOW()
+                        DELETE FROM app.shopping_list
                         WHERE id = ?
                           AND account_id = ?
                           AND active = TRUE

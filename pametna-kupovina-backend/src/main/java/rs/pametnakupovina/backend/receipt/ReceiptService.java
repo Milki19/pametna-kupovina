@@ -112,6 +112,16 @@ public class ReceiptService {
                 ));
     }
 
+    /** Kupac briše jedan račun; sa njim nestaju i stavke i ono što su brojale u Navikama. */
+    public void delete(long accountId, long receiptId) {
+        if (!receiptRepository.delete(accountId, receiptId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND,
+                    "Račun nije pronađen: " + receiptId
+            );
+        }
+    }
+
     public Spending spending(long accountId, LocalDate month) {
         // A month is the market's month: a receipt from 23:30 on the last day
         // counts where the shopper paid it, not where the server is.

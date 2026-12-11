@@ -9,7 +9,7 @@
 <body>
 <header>
   <h1>Politika privatnosti</h1>
-  <p>Aplikacija Pametna kupovina · poslednja izmena 08.11.2026. (web verzija)</p>
+  <p>Aplikacija Pametna kupovina · poslednja izmena 11.12.2026. (web verzija)</p>
 </header>
 <main>
 
@@ -30,7 +30,11 @@ napredak kupovine čuva pregledač na telefonu, a na server ide isto što i iz
 aplikacije. Ne koristi kolačiće ni alate za praćenje i ne učitava ništa sa tuđih
 servera. Meri samo koliko čekate na otvaranje, proveru proizvoda, preporuku i
 pretragu, i ta vremena (bez broja uređaja i sadržaja spiska) šalje našem
-serveru, da bismo znali da li radi dovoljno brzo. Nema skeniranje računa, izveštaje o padu ni obaveštenja. Podatke brišete
+serveru, da bismo znali da li radi dovoljno brzo. Račun može da zavede iz snimka
+ekrana ili PDF-a digitalnog računa (fajl se čita samo u memoriji servera i ne
+čuva se). Kad nešto ne uspe (na primer otvaranje sesije), šalje kratak zapis
+greške sa nazivom i verzijom pregledača, bez broja uređaja i sadržaja spiska.
+Nema obaveštenja. Podatke brišete
 na ekranu <em>Više</em> → <em>Obriši moje podatke</em>; brisanjem podataka sajta
 u pregledaču briše se i broj uređaja.</p>
 
@@ -128,6 +132,12 @@ u pregledaču briše se i broj uređaja.</p>
   <strong>zaokružen na oko kilometar</strong>, i jednom dnevno pita server koje
   su prodavnice u tom kraju, da bi javio samo cene iz blizine. Server ni taj
   kraj ne čuva.</dd>
+
+  <dt>Mrežna (IP) adresa</dt>
+  <dd>Server je vidi uz svaki zahtev, kao i svaki sajt. Koristi je samo za
+  zaštitu od zloupotrebe: broji zahteve sa iste adrese u razmacima od minut i
+  te brojeve briše posle sat vremena. Ne vezuje se za nalog ni spisak i ne
+  upisuje se u zapise servera.</dd>
 </dl>
 
 <h2>Šta se ne prikuplja</h2>
@@ -148,6 +158,23 @@ u pregledaču briše se i broj uređaja.</p>
 </ul>
 <p>Podaci se ne koriste za reklame, ne prodaju se i ne ustupaju trećim licima
 radi njihovih svrha.</p>
+
+<h2>Pravni osnov</h2>
+<ul>
+  <li>Broj uređaja, sesija, spiskovi, kartice lojalnosti, domaćinstvo i mrežna
+  adresa — izvršenje usluge koju ste sami zatražili instaliranjem i korišćenjem
+  aplikacije (član 12. stav 1. tačka 2) Zakona o zaštiti podataka o ličnosti).</li>
+  <li>Lokacija, skenirani računi i prijava preko Google-a — vaš pristanak
+  (tačka 1) istog člana): dajete ga dozvolom za lokaciju, skeniranjem računa ili
+  prijavom, i povlačite ga ukidanjem dozvole, brisanjem računa ili naloga.
+  Povlačenje ne utiče na ono što je urađeno pre toga.</li>
+  <li>Izveštaji o padu, merenja brzine, promene proizvoda i potvrde spajanja —
+  legitimni interes da aplikacija radi ispravno i tačno, bez podataka po kojima
+  se zna ko ste (tačka 6) istog člana).</li>
+</ul>
+<p>Davanje podataka nije zakonska obaveza. Bez broja uređaja aplikacija ne može
+da čuva vaš spisak; sve ostalo je izborno. Nema automatskog odlučivanja koje
+bi proizvelo pravne posledice po vas.</p>
 
 <h2>Kome se podaci prosleđuju</h2>
 <ul>
@@ -178,9 +205,16 @@ da se podaci tamo čuvaju bez posebnog odobrenja.</p>
 
 <h2>Koliko se podaci čuvaju</h2>
 <ul>
-  <li>Spisak i njegove stavke — dok ih ne obrišete.</li>
+  <li>Spisak i njegove stavke — dok ih ne obrišete. Obrisan spisak nestaje iz
+  baze.</li>
   <li>Skenirani računi i kartice lojalnosti — dok ih ne obrišete ili dok ne
   zatražite brisanje naloga.</li>
+  <li>Sesija — do šest meseci od poslednjeg korišćenja.</li>
+  <li>Nalog i sve na njemu — dok ga ne obrišete, a najduže 18 meseci od
+  poslednjeg javljanja bilo kog telefona na nalogu; posle toga se briše sam.</li>
+  <li>Mrežna adresa u brojaču zahteva — sat vremena.</li>
+  <li>Rezervne kopije baze (šifrovane) — obrisani podaci ostaju u njima još
+  najviše 35 dana, dok se te kopije ne obrišu.</li>
   <li>Potvrde spajanja proizvoda — dok postoji potreba da pretraga bude tačna.</li>
   <li>Koordinate — koliko traje jedan zahtev, pa se odbacuju.</li>
   <li>Izveštaji o padu aplikacije — 90 dana.</li>
@@ -188,14 +222,16 @@ da se podaci tamo čuvaju bez posebnog odobrenja.</p>
   <li>Merenja brzine web verzije — 90 dana.</li>
 </ul>
 
-<h2>Brisanje podataka</h2>
+<h2 id="brisanje">Brisanje podataka</h2>
 <p><strong>Sve odjednom, iz aplikacije:</strong> meni → <em>O aplikaciji</em> →
 <em>Obriši moje podatke</em>. Odmah se sa servera brišu spiskovi, skenirani
 računi, kartice lojalnosti i veza sa Google nalogom, a sa telefona sve što je
 aplikacija čuvala. Ako ste u domaćinstvu, vaš telefon izlazi iz njega, a
 zajednički spisak, računi i kartice ostaju ukućanima. Potvrde spajanja i
 prijave grešaka koje ste poslali ostaju, ali više nisu vezane za vaš uređaj.</p>
-<p>Pojedinačno: spisak brišete na samom spisku, a karticu na ekranu „Kartice".</p>
+<p>Pojedinačno: spisak brišete na samom spisku, karticu na ekranu „Kartice", a
+skeniran račun u web verziji na ekranu <em>Potrošnja</em> (otvorite račun →
+<em>Obriši račun</em>).</p>
 <p><strong>Bez aplikacije:</strong> pošaljite zahtev na
 <strong>pametnakupovina19@gmail.com</strong> sa brojem uređaja iz aplikacije
 (meni → <em>O aplikaciji</em>; počinje sa „PK-“). Zahtev se izvršava najkasnije u roku od
@@ -214,8 +250,11 @@ pripadaju detetu.</p>
 
 <h2>Vaša prava</h2>
 <p>Po Zakonu o zaštiti podataka o ličnosti imate pravo da tražite uvid,
-ispravku i brisanje podataka, kao i da se obratite Povereniku za informacije od
-javnog značaja i zaštitu podataka o ličnosti. Pošto aplikacija ne zna ko ste,
+ispravku i brisanje podataka, ograničenje obrade, prenos podataka (kopiju u
+mašinski čitljivom obliku) i da uložite prigovor na obradu zasnovanu na
+legitimnom interesu, kao i da povučete pristanak u svakom trenutku. Na zahtev
+odgovaramo u roku od 30 dana. Imate pravo i da podnesete pritužbu Povereniku za
+informacije od javnog značaja i zaštitu podataka o ličnosti (www.poverenik.rs). Pošto aplikacija ne zna ko ste,
 zahtev možemo da izvršimo samo uz broj uređaja opisan iznad.</p>
 
 <h2>Izmene</h2>

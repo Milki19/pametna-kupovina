@@ -376,6 +376,15 @@ async function addReceiptLines(receipt, lines) {
   toast(added === 1 ? 'Dodato na spisak.' : added ? `Na spisku: ${counted(added, 'stavka', 'stavke', 'stavki')}.` : 'Sve je već na spisku.');
 }
 
+/** Račun se briše sa servera zajedno sa stavkama; Navike i potrošnja se računaju ponovo. */
+async function deleteReceipt(el) {
+  const receipt = spending.receipts?.find(r => String(r.id) === el.dataset.receipt);
+  if (!receipt || !confirm(`Obrisati račun iz ${receipt.shopName || 'prodavnice'} od ${money(Number(receipt.totalAmount))}? Briše se i iz potrošnje i Navika.`)) return;
+  await api('DELETE', `receipts/${receipt.id}`);
+  toast('Račun je obrisan.');
+  return showSpending();
+}
+
 /** Spisak računa dolazi bez stavki; stavke jednog računa stižu kad se otvori. */
 document.addEventListener('toggle', async event => {
   const box = event.target;
@@ -413,6 +422,7 @@ function renderSpending() {
         <summary class="row"><span class="grow"><span class="name" style="display:block">${esc(r.shopName || 'Prodavnica')}</span>
           <span class="muted small">${esc(localDateTime(r.issuedAt))}</span></span><b>${money(Number(r.totalAmount))}</b></summary>
         <div class="receipt-items">${receiptItems(r)}</div>
+        <button class="btn" data-act="receipt-delete" data-receipt="${r.id}">${icon.trash}Obriši račun</button>
       </details>`).join('')}</div>` : `<div class="card soft center">Nema računa za ovaj mesec.</div>`,
     shops: () => spending.data.byShop.length ? `<div class="card">${bars(spending.data.byShop,
         s => `${s.shopName || 'Prodavnica'} · ${counted(s.receipts, 'račun', 'računa', 'računa')}`, s => Number(s.spent))}</div>`
@@ -484,7 +494,8 @@ const accountActions = {
   'household-share': shareInvite,
   'household-join': el => joinHousehold(el.dataset.code, el.dataset.list),
   'spending-month': el => { spending.month = shiftMonth(spending.month, Number(el.dataset.by)); return showSpending(); },
-  'spending-view': el => { spending.view = el.dataset.value; renderSpending(); }
+  'spending-view': el => { spending.view = el.dataset.value; renderSpending(); },
+  'receipt-delete': deleteReceipt
 };
 
 const accountForms = {

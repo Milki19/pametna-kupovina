@@ -162,6 +162,18 @@ public class ReceiptRepository {
                 .list();
     }
 
+    /** Račun i njegove stavke (ON DELETE CASCADE), samo sa naloga koji ga je zaveo. */
+    public boolean delete(long accountId, long receiptId) {
+        return jdbcClient.sql("""
+                        DELETE FROM app.receipt
+                        WHERE id = :receiptId
+                          AND account_id = :accountId
+                        """)
+                .param("receiptId", receiptId)
+                .param("accountId", accountId)
+                .update() > 0;
+    }
+
     public Optional<Receipt> findById(long accountId, long receiptId) {
         Optional<Receipt> receipt = jdbcClient.sql("""
                         SELECT id, verification_key, shop_name, issued_at,
