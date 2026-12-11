@@ -8,6 +8,7 @@ import { failed, fieldError, screen, toast, view } from '../core/screen.js';
 import { reportProblem } from '../core/session.js';
 import { account, purchaseBought, purchaseItems } from '../core/shared.js';
 import { saved } from '../core/storage.js';
+import { household } from '../core/household.js';
 import { addLabel, paste, pasteAskCard, pastedUnknown, pastePreviewHtml, rejectedMark, rejectedNote } from './paste.js';
 
 function itemAmount(item) {
@@ -487,6 +488,26 @@ function waitingItem(item) {
     </div>${item.waiting === 'paste' && item.quantity === 1 ? '' : `<span class="amount">${esc(item.waiting === 'paste' ? `× ${decimal(item.quantity)}` : itemAmount(item))}</span>`}</div></div>`;
 }
 
+/** „Tata je u kupovini: Maxi · 3 od 8": šta sada dodaš, stiže odmah u kupovinu. */
+function tripBanners() {
+  return household.trips.map(trip => {
+    const name = (trip.who && trip.who.trim()) || 'Ukućanin';
+    const where = trip.storeLabel ? `U kupovini: ${esc(trip.storeLabel)}` : 'U kupovini';
+    const progress = trip.itemsTotal ? ` · ${trip.boughtItemIds.length} od ${trip.itemsTotal}` : '';
+    return `<div class="card soft row trip-banner" data-key="trip-${trip.deviceId}">
+      <span style="color:var(--primary)">${icon.cart}</span>
+      <div class="grow"><div class="name">${esc(name)} je u kupovini</div>
+        <div class="small">${where}${progress}</div>
+        <div class="muted small">Šta sada dodaš na spisak, stiže odmah u kupovinu.</div></div></div>`;
+  }).join('');
+}
+
+/** Ukućanin u kupovini ga je već štiklirao: ne kupuj dvaput. */
+function boughtBy(item) {
+  const trip = household.trips.find(t => (t.boughtItemIds || []).includes(item.id));
+  return trip ? ((trip.who && trip.who.trim()) || 'ukućanin') : null;
+}
+
 function renderList() {
   const items = listState.list.items;
   let purchase = saved.get('purchase');
@@ -517,6 +538,7 @@ function renderList() {
       (purchase ? `<a class="card row" href="#/kupovina" style="text-decoration:none;color:inherit">
           <div class="grow"><div class="name">Kupovina u toku</div>
           <div class="muted small">Kupljeno ${purchaseBought(purchase)} od ${purchaseItems(purchase).length}</div></div>${icon.chevron}</a>` : '') +
+      tripBanners() +
       (listState.adding ? '' : `<button class="add-row" data-act="add-many">${icon.add}Dodaj ili nalepi spisak</button>`) + form +
       // Akcije su prečica dok je spisak prazan; posle su na kartici Cene, da stavke budu na prvom ekranu.
       (listState.adding || items.length ? '' : salesShortcut()) +
@@ -529,6 +551,7 @@ function renderList() {
                 <div class="grow">
                   ${pastedUnknown(item) ? pill('Nije prepoznato', 'warn') : itemAttention(item)}
                   <div class="name">${esc(item.name)}</div>
+                  ${boughtBy(item) ? pill(`Kupljeno · ${boughtBy(item)}`, 'pos') : ''}
                   ${item.note ? `<div class="muted small">${esc(item.note)}</div>` : ''}
                   ${itemRule(item) ? `<div class="muted small">${esc(itemRule(item))}</div>` : ''}
                 </div>

@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { counted } from './format.js';
 import { clearFormError, enterNext, failed, fieldError, formError, toast, view } from './screen.js';
 import { saved } from './storage.js';
+import { endTrip, shareTrip } from './household.js';
 import { clearList, deleteItem, flushDelete, listState, mergeAllDuplicates, mergeDuplicates, removeBought, renderList, saveItem, showList } from '../screens/list.js';
 import { addText, submitPaste } from '../screens/paste.js';
 
@@ -206,8 +207,14 @@ const actions = {
     saved.set('purchase', null);
     saved.set('purchaseDone', {
       listId: purchase.listId,
-      bought: purchase.scenario.items.filter(i => purchase.checked[i.itemId]).map(i => i.itemId)
+      bought: [
+        ...purchase.scenario.items.filter(i => purchase.checked[i.itemId]).map(i => i.itemId),
+        // Dodato posle plana i štiklirano u kupovini.
+        ...Object.keys(purchase.extra || {}).filter(id => purchase.extra[id]).map(Number)
+      ]
     });
+    // Ukućani čuju kako se završilo.
+    endTrip();
     location.hash = '#/spisak';
   },
   'skip-item': lazy('purchase', ({ movePurchaseItem }, el) => movePurchaseItem(el.dataset.item, 'skipped')),
@@ -336,10 +343,26 @@ document.addEventListener('click', event => {
   run(target.tagName === 'BUTTON' ? target : null, () => action(target));
 });
 
+/** Napredak ukućanima, posle kratkog zastoja: deset brzih štikliranja je jedan poziv. */
+let tripSoon = null;
+function shareTripSoon(purchase) {
+  clearTimeout(tripSoon);
+  tripSoon = setTimeout(() => shareTrip(saved.get('purchase') || purchase), 1500);
+}
+
 document.addEventListener('change', event => {
   if (event.target.matches('[data-sale-filter]') && loaded.prices) {
     loaded.prices.search.onSale = event.target.checked;
     loaded.prices.runSearch();
+    return;
+  }
+  const extra = event.target.closest('[data-extra]');
+  if (extra && loaded.purchase) {
+    const purchase = saved.get('purchase');
+    purchase.extra = { ...(purchase.extra || {}), [extra.dataset.extra]: extra.checked };
+    saved.set('purchase', purchase);
+    extra.closest('.check').querySelector('.name')?.classList.toggle('strike', extra.checked);
+    shareTripSoon(purchase);
     return;
   }
   const box = event.target.closest('[data-check]');
@@ -351,6 +374,7 @@ document.addEventListener('change', event => {
   if (box.checked && purchase.skipped) delete purchase.skipped[box.dataset.check];
   saved.set('purchase', purchase);
   markPurchase(box, purchase);
+  shareTripSoon(purchase);
   // Kvačica i precrtavanje se odigraju, pa red pređe u svoj odeljak.
   redrawPurchase(box.checked ? `Kupljeno: ${purchaseName(purchase, box.dataset.check)}` : null, before, box.dataset.check);
 });

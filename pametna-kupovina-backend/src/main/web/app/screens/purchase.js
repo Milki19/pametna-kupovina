@@ -5,6 +5,8 @@ import { icon } from '../core/html.js';
 import { screen, toast, view } from '../core/screen.js';
 import { purchaseBought, purchaseItems } from '../core/shared.js';
 import { saved } from '../core/storage.js';
+import { household, shareTrip } from '../core/household.js';
+import { listState, refresh } from './list.js';
 import { distinctScenarios, mapsUrl, onTheWay, quantityLine, recommendation, scenarioTitle, selectedType, storeAddress } from './plan.js';
 
 /** Kupuje se samo ono što ima prodavnicu u planu; stavke bez nje se ne broje. */
@@ -26,6 +28,10 @@ function startPurchase() {
 function showPurchase() {
   const purchase = saved.get('purchase');
   if (!purchase) { location.hash = '#/spisak'; return; }
+  // Ukućani vide ko je u kojoj radnji; najava ide jednom po kupovini.
+  if (!purchase.tripShared) shareTrip(purchase);
+  // Otvoreno pravo u kupovinu (osvežena stranica): spisak se učita da se vidi i dodato posle plana.
+  if (!listState.list) refresh(purchase.listId).then(() => { if (listState.list && location.hash === '#/kupovina') showPurchase(); }).catch(() => {});
   const s = purchase.scenario;
   const total = purchaseItems(purchase).length;
   const bought = purchaseBought(purchase);
@@ -92,10 +98,38 @@ function showPurchase() {
           ${grouped(store.storeId, items)}
         </div>`;
       }).join('') +
+      addedAfterPlan(purchase) +
       (unresolved.length ? `<div class="section">${unresolved.every(i => onTheWay(s, i)) ? 'Kupi usput' : 'Bez prodavnice'} ${pill(unresolved.length)}</div><div class="card flush">${grouped('none', unresolved)}</div>` : '') +
       `<button class="btn" data-act="finish-purchase">Završi kupovinu</button>
        <p class="muted small">Napredak kupovine čuva ovaj pregledač. Preskočeno ostaje na spisku za sledeći put; kupljeno možeš da skloniš sa spiska kad završiš.</p>`
   });
+}
+
+/**
+ * Stavke koje su ukućani dodali na spisak posle plana (i dok kupovina traje).
+ * Plan za njih nema radnju ni cenu; samo se štikliraju.
+ */
+function extraItems(purchase) {
+  const planned = new Set(purchase.scenario.items.map(i => String(i.itemId)));
+  const list = listState.list;
+  if (!list || String(list.publicId || list.id) !== String(purchase.listId) && String(list.id) !== String(purchase.listId)) return [];
+  return (list.items || []).filter(item => item.id != null && !planned.has(String(item.id)));
+}
+
+function addedAfterPlan(purchase) {
+  const extra = extraItems(purchase);
+  if (!extra.length) return '';
+  return `<div class="section">Dodato posle plana ${pill(extra.length)}</div>
+    <p class="muted small">Ukućani su ovo dodali na spisak posle plana. Plan za njih nema radnju ni cenu; štikliraj kad kupiš.</p>
+    <div class="card flush" data-added-after-plan>${extra.map(item => {
+      const done = Boolean(purchase.extra?.[item.id]);
+      const by = household.addedBy[item.id];
+      return `<div class="purchase-row"><label class="check">
+        <input type="checkbox" data-extra="${item.id}" ${done ? 'checked' : ''} aria-label="Kupljeno: ${esc(item.name)}">
+        <span class="grow"><span class="name ${done ? 'strike' : ''}" style="display:block">${esc(item.name)}</span>
+          ${by ? `<span class="small" style="display:block;color:var(--primary)">Od: ${esc(by)}</span>` : ''}</span>
+      </label></div>`;
+    }).join('')}</div>`;
 }
 
 const purchaseName = (purchase, itemId) =>

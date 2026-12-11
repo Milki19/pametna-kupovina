@@ -2,7 +2,7 @@
 // dodaje ove ekrane, radnje i obrasce u svoje.
 
 import { api, listRef, loadList } from '../core/api.js';
-import { counted, date, decimal, esc, market, money, notice, spinner, useMarket, whole } from '../core/format.js';
+import { counted, date, decimal, esc, market, money, notice, pill, spinner, useMarket, whole } from '../core/format.js';
 import { icon } from '../core/html.js';
 import { routes, run } from '../core/router.js';
 import { failed, screen, toast } from '../core/screen.js';
@@ -11,6 +11,7 @@ import { forget as forgetOutbox } from '../core/outbox.js';
 import { account } from '../core/shared.js';
 import { saved } from '../core/storage.js';
 import { qrSvg } from '../lib/barcode.js';
+import { resetHousehold } from '../core/household.js';
 import { listState } from './list.js';
 import { showMore } from './more.js';
 import { addProduct } from './prices.js';
@@ -145,29 +146,95 @@ function parseHousehold(text) {
 const LIST_REF = '[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}|\\d+';
 const isListRef = value => new RegExp(`^(${LIST_REF})$`).test(String(value || '')) && String(value) !== '0';
 
+/** Ukućani sa servera: imena, ko je u kupovini; null dok ne stigne. */
+let members = { data: null, error: null, renaming: false };
+
+const memberName = member => (member.name && member.name.trim()) || (member.deviceName && member.deviceName.trim()) || 'Ukućanin';
+const initials = name => name.split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || '?';
+
+function seen(lastSeenAt) {
+  const at = Date.parse(lastSeenAt || '');
+  if (!at) return 'Telefon se još nije javio';
+  const minutes = Math.max(0, Math.round((Date.now() - at) / 60000));
+  if (minutes < 2) return 'U aplikaciji upravo sada';
+  if (minutes < 60) return `Poslednji put pre ${minutes} min`;
+  if (minutes < 48 * 60) return `Poslednji put pre ${Math.round(minutes / 60)} h`;
+  return `Poslednji put pre ${Math.round(minutes / 1440)} d`;
+}
+
+function tripLine(trip) {
+  const where = trip.storeLabel ? `U kupovini: ${trip.storeLabel}` : 'U kupovini';
+  return trip.itemsTotal ? `${where} · ${trip.boughtItemIds.length} od ${trip.itemsTotal}` : where;
+}
+
+async function loadMembers() {
+  members.at = Date.now();
+  try {
+    members.data = await api('GET', 'accounts/household');
+    members.error = null;
+  } catch (error) {
+    members.error = error.message;
+  }
+  if (location.hash === '#/domacinstvo') showHousehold();
+}
+
+function membersCard() {
+  const data = members.data;
+  if (!data) return members.error ? notice(members.error, 'err') : `<div class="card">${spinner()}</div>`;
+  const me = data.members.find(m => m.me);
+  const rows = data.members.map(member => {
+    const name = memberName(member);
+    return `<div class="row member" style="padding:10px 12px">
+      <span class="badge" aria-hidden="true" style="width:40px;height:40px;${member.trip ? 'outline:3px solid var(--primary);outline-offset:1px' : ''}">${esc(initials(name))}</span>
+      <div class="grow"><div class="name">${esc(name)} ${member.me ? '<span class="pill">Ti</span>' : ''}</div>
+        <div class="small ${member.trip ? '' : 'muted'}" style="${member.trip ? 'color:var(--primary)' : ''}">${esc(member.trip ? tripLine(member.trip) : seen(member.lastSeenAt))}</div></div>
+      ${member.me ? `<button class="check-action" data-act="household-rename">Ime</button>` : ''}
+    </div>`;
+  }).join('');
+  const rename = members.renaming || (me && !me.name) ? `<form class="card" data-form="household-rename">
+      <label class="label" for="member-name">Kako da te ukućani vide?</label>
+      <input id="member-name" name="name" type="text" maxlength="24" autocomplete="nickname" placeholder="npr. Tata" value="${esc(me?.name || '')}">
+      <p class="muted small">Ime vide samo ukućani, na spisku i u kupovini. Može i nadimak.</p>
+      <button class="btn primary">Sačuvaj ime</button>
+    </form>` : '';
+  return `<div class="section">Članovi domaćinstva ${pill(data.members.length)}</div>
+    <div class="card flush">${rows}</div>` + rename;
+}
+
 function showHousehold(_, parts = []) {
   const [code, listId] = parts;
   if (code && isListRef(listId)) return showJoin(code, listId);
+  // Ko je u kupovini menja se: pri svakom ulasku (i najviše na 15 s) pita se ponovo.
+  if (Date.now() - (members.at || 0) > 15000) loadMembers();
   const link = household.link;
+  const shared = members.data?.shared;
+  const shopping = members.data?.members.filter(m => m.trip).length || 0;
   screen({
     title: 'Domaćinstvo',
     back: '#/vise',
-    html: `<p>Ukućani dele isti spisak, račune i kartice. Kad se neko pridruži, sve što je imao na svom telefonu prelazi u zajedničko.</p>` +
+    html: `<div class="card soft"><div class="title">${shared ? `${counted(members.data.members.length, 'ukućanin', 'ukućana', 'ukućana')}` : 'Samo ti, za sada'}</div>
+        <p>${shared
+          ? 'Delite spisak, račune i kartice. Kad je neko u prodavnici, ovde i na spisku se vidi gde je i dokle je kupovina stigla, a šta dodaš stiže odmah u kupovinu.'
+          : 'Ukućani dele isti spisak, račune i kartice. Kad se neko pridruži, sve što je imao na svom telefonu prelazi u zajedničko.'}</p>
+        ${shopping ? pill(`${shopping} u kupovini`, 'pos') : ''}</div>` +
+      membersCard() +
       (household.error ? notice(household.error, 'err') : '') +
+      `<div class="section">Pozovi ukućanina</div>` +
       (link ? `<div class="card">
           <div class="code-box household">${qrSvg(link, 'QR kod za pridruživanje domaćinstvu') || ''}</div>
           <p class="center"><b>Važi ${household.validMinutes} minuta</b></p>
           <p class="muted small">Neka ukućanin kamerom telefona skenira ovaj kod ili otvori link koji mu pošalješ. U Android aplikaciji: Meni → Domaćinstvo → Pridruži se.</p>
           <div class="btn-row"><button class="btn" data-act="household-invite">Novi kod</button>
-            <button class="btn primary" data-act="household-share">Pošalji link</button></div>
+            <button class="btn primary" data-act="household-share">${icon.share}Pošalji poziv</button></div>
         </div>`
         : `<button class="btn primary" data-act="household-invite">Pozovi ukućanina</button>`) +
       `<form class="card" data-form="household-join">
-        <div class="title">Pridruži se</div>
+        <div class="title">Imaš poziv od ukućanina?</div>
         <label class="label" for="household-link">Link koji ti je ukućanin poslao</label>
         <input id="household-link" name="link" type="text" inputmode="url" autocomplete="off" placeholder="https://…/app/#/domacinstvo/…" required>
         <button class="btn primary">Nastavi</button>
-      </form>`
+      </form>` +
+      (shared ? `<p class="muted small">Dok je ova stranica otvorena, javlja šta ukućani dodaju i ko je krenuo u kupovinu. Ništa ne ide preko drugih servisa.</p>` : '')
   });
 }
 
@@ -243,6 +310,8 @@ async function joinHousehold(code, listId) {
     saved.set('listId', listRef(shared));
   }
   household = { link: null, validMinutes: 15, error: null };
+  members = { data: null, error: null, renaming: false };
+  resetHousehold();
   account.state = null;
   // Nazad ne vodi ponovo na isti kod, koji je sada iskorišćen.
   location.replace('#/spisak');
@@ -492,6 +561,7 @@ const accountActions = {
   'remove-device': removeDevice,
   'household-invite': () => createInvite().catch(error => { household.error = error.message; showHousehold(); }),
   'household-share': shareInvite,
+  'household-rename': () => { members.renaming = true; showHousehold(); },
   'household-join': el => joinHousehold(el.dataset.code, el.dataset.list),
   'spending-month': el => { spending.month = shiftMonth(spending.month, Number(el.dataset.by)); return showSpending(); },
   'spending-view': el => { spending.view = el.dataset.value; renderSpending(); },
@@ -499,6 +569,14 @@ const accountActions = {
 };
 
 const accountForms = {
+  'household-rename': async data => {
+    const name = String(data.get('name') || '').trim();
+    if (name.length > 24) throw new Error('Ime može imati najviše 24 znaka.');
+    members.data = await api('PUT', 'accounts/household/me', { name: name || null });
+    members.renaming = false;
+    showHousehold();
+    toast(name ? 'Ime je sačuvano.' : 'Ime je obrisano.');
+  },
   'household-join': data => {
     const parsed = parseHousehold(data.get('link'));
     if (!parsed) throw new Error('To nije link za domaćinstvo. Zatraži od ukućanina novi.');

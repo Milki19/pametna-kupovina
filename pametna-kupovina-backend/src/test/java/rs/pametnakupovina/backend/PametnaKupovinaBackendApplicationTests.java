@@ -440,6 +440,8 @@ class PametnaKupovinaBackendApplicationTests {
     void cleanBusinessData() {
         jdbcClient.sql("""
                         TRUNCATE TABLE
+                            app.household_event,
+                            app.shopping_trip,
                             app.product_choice_change,
                             app.web_timing,
                             app.loyalty_card,

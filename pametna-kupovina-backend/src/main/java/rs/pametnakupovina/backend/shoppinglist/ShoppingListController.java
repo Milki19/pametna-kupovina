@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.bind.annotation.PutMapping;
+import rs.pametnakupovina.backend.household.HouseholdService;
 import rs.pametnakupovina.backend.security.DeviceCaller;
 
 import java.util.List;
@@ -23,17 +24,20 @@ public class ShoppingListController {
     private final ShoppingListPricingService pricingService;
     private final ShoppingListOptimizationService optimizationService;
     private final ShoppingListMatchingService matchingService;
+    private final HouseholdService householdService;
 
     public ShoppingListController(
             ShoppingListService service,
             ShoppingListPricingService pricingService,
             ShoppingListOptimizationService optimizationService,
-            ShoppingListMatchingService matchingService
+            ShoppingListMatchingService matchingService,
+            HouseholdService householdService
     ) {
         this.service = service;
         this.pricingService = pricingService;
         this.optimizationService = optimizationService;
         this.matchingService = matchingService;
+        this.householdService = householdService;
     }
 
     @PostMapping
@@ -76,7 +80,10 @@ public class ShoppingListController {
             DeviceCaller caller,
             @RequestBody AddShoppingListItemRequest request
     ) {
-        return service.addItem(listId, caller.accountId(), request);
+        ShoppingListItemResponse added = service.addItem(listId, caller.accountId(), request);
+        // Ukućanin koji je baš u prodavnici treba to da vidi.
+        householdService.itemAdded(caller, listId, added.id(), added.name());
+        return added;
     }
 
     @PostMapping("/{listId}/items/paste")
@@ -86,15 +93,13 @@ public class ShoppingListController {
             DeviceCaller caller,
             @RequestBody PasteShoppingListItemsRequest request
     ) {
-        return matchingService.checkPasted(
+        PasteShoppingListItemsResponse pasted = service.addPastedItems(
                 listId,
-                caller,
-                service.addPastedItems(
-                        listId,
-                        caller.accountId(),
-                        request
-                )
+                caller.accountId(),
+                request
         );
+        pasted.items().forEach(item -> householdService.itemAdded(caller, listId, item.id(), item.name()));
+        return matchingService.checkPasted(listId, caller, pasted);
     }
 
     @GetMapping("/{listId}/best-prices")
@@ -200,7 +205,9 @@ public class ShoppingListController {
             @PathVariable("itemId") Long itemId,
             DeviceCaller caller
     ) {
+        String name = householdService.itemName(listId, itemId);
         service.deleteItem(listId, itemId, caller.accountId());
+        householdService.itemRemoved(caller, listId, itemId, name);
     }
 
     @DeleteMapping("/{listId}/items")

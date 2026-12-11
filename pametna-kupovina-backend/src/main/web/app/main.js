@@ -10,6 +10,9 @@
 import { route } from './core/router.js';
 import { refreshMarket } from './core/format.js';
 import { toast } from './core/screen.js';
+import { onHousehold, startHousehold } from './core/household.js';
+import { listState, refresh, renderList } from './screens/list.js';
+import { saved } from './core/storage.js';
 
 // Kartica otvorena danima, ili stranica iz keša kad mreža nije stigla, vrti
 // staru verziju. Kad server ima noviju, ona se učita na sledećem prelazu
@@ -37,4 +40,24 @@ route();
 // Bez mreže u prodavnici stranica se ipak otvori (sw.js).
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 setTimeout(checkVersion, 3000);
+
+// Domaćinstvo uživo: šta su ukućani dodali stiže kao obaveštenje u stranici,
+// a spisak i kupovina se osveže sami (vidi core/household.js).
+let shownTrips = '[]';
+onHousehold(async ({ events, lines, trips }) => {
+  if (lines.length) toast(lines.join(' · '));
+  const changed = events.some(e => e.kind === 'ITEM_ADDED' || e.kind === 'ITEM_REMOVED');
+  const hash = location.hash || '#/spisak';
+  try {
+    if (changed && saved.get('listId')) await refresh(saved.get('listId'));
+  } catch { /* bez mreže: sledeći krug */ }
+  // Spisak se ne crta preko polja u koje se upravo kuca.
+  const tripsNow = JSON.stringify(trips);
+  const tripsChanged = tripsNow !== shownTrips;
+  shownTrips = tripsNow;
+  if ((hash === '#/spisak' || hash === '#/') && (changed || tripsChanged)
+    && !listState.adding && !listState.editing && listState.list) renderList();
+  else if (hash === '#/kupovina' && changed) route();
+});
+startHousehold();
 refreshMarket().then(changed => { if (changed) route(); });
