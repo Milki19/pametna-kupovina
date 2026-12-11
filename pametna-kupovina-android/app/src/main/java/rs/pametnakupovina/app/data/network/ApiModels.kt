@@ -123,7 +123,17 @@ data class PasteShoppingListItemsRequestDto(val text: String)
 data class PasteShoppingListItemsResponseDto(
     val createdCount: Int,
     val ignoredBlankLineCount: Int,
-    val items: List<ShoppingListItemDto>
+    val items: List<ShoppingListItemDto>,
+    val rejectedLines: List<RejectedLineDto> = emptyList()
+)
+
+/** Red nalepljenog spiska koji server nije dodao, sa brojem reda i razlogom. */
+@Serializable
+data class RejectedLineDto(
+    val lineNumber: Int,
+    val text: String = "",
+    val field: String? = null,
+    val message: String? = null
 )
 
 @Serializable

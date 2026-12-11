@@ -40,6 +40,7 @@ import rs.pametnakupovina.app.data.network.CanonicalProductDetailsDto
 import rs.pametnakupovina.app.data.network.CreateShoppingListRequestDto
 import rs.pametnakupovina.app.data.network.FlexibleItemConstraintsDto
 import rs.pametnakupovina.app.data.network.PasteShoppingListItemsRequestDto
+import rs.pametnakupovina.app.data.network.PasteShoppingListItemsResponseDto
 import rs.pametnakupovina.app.data.network.serverMessage
 import rs.pametnakupovina.app.data.network.ResolveShoppingItemMatchRequestDto
 import rs.pametnakupovina.app.data.network.ShoppingApiService
@@ -766,6 +767,7 @@ class ItemSyncValidationException(
 // stop the rows after it from being sent.
 internal suspend fun pushPendingItems(api: ShoppingApiService, dao: DraftItemDao, listId: Long) {
     val rejected = mutableListOf<RejectedItem>()
+    pushPastedTogether(api, dao, listId, rejected)
     dao.getAllItems().forEach { item ->
         try {
             when (SyncState.valueOf(item.syncState)) {
@@ -836,6 +838,82 @@ internal suspend fun pushPendingItems(api: ShoppingApiService, dao: DraftItemDao
     // Calculation waits for the shopper to choose to go on without these rows.
     if (rejected.isNotEmpty()) throw ItemSyncValidationException(rejected, listId)
 }
+
+/**
+ * Nalepljeni redovi idu serveru zajedno, po 100 u jednom pozivu: red po red,
+ * spisak od 98 redova se slao 21,5 s (temeljni test 11.12.2026). Server čita
+ * isto kao kad dobije jedan red, pa se svaka stavka iz odgovora vraća redu sa
+ * istim tekstom, po redu. Red koji server odbije dobija razlog, kao ranije.
+ * Kad ceo poziv bude odbijen (npr. nijedan red nije dobar), redovi ostaju za
+ * slanje jedan po jedan, koje svakom kaže njegov razlog.
+ */
+private suspend fun pushPastedTogether(
+    api: ShoppingApiService,
+    dao: DraftItemDao,
+    listId: Long,
+    rejected: MutableList<RejectedItem>
+) {
+    val pasted = dao.getAllItems().filter {
+        it.syncState == SyncState.PENDING_PASTE.name && it.syncError == null
+    }
+    if (pasted.size < 2) return
+    for (chunk in pasted.chunked(PASTE_CHUNK)) {
+        val lines = chunk.map { (it.rawInput?.takeIf(String::isNotBlank) ?: it.name).replace('\n', ' ').trim() }
+        val response = try {
+            api.pasteShoppingListItems(listId, PasteShoppingListItemsRequestDto(text = lines.joinToString("\n")))
+        } catch (error: HttpException) {
+            if (error.code() !in setOf(400, 422)) throw error
+            return
+        }
+        val outcome = pastedOutcome(lines, response)
+        chunk.forEachIndexed { index, row ->
+            when (val result = outcome.rows[index]) {
+                is PastedRow.Refused -> {
+                    dao.update(row.copy(syncError = result.reason ?: ""))
+                    rejected += RejectedItem(row.name, result.reason)
+                }
+                // Server ga je pročitao drugačije (npr. podelio red): njegove
+                // stavke se dodaju ispod, a ovaj red više ne čeka.
+                PastedRow.ReadOtherwise -> dao.deleteByLocalId(row.localId)
+                is PastedRow.Saved -> result.items.forEachIndexed { at, saved ->
+                    dao.insert(saved.toEntity(localId = if (at == 0) row.localId else 0))
+                }
+            }
+        }
+        outcome.extra.forEach { dao.insert(it.toEntity(localId = 0)) }
+    }
+}
+
+internal sealed interface PastedRow {
+    data class Saved(val items: List<ShoppingListItemDto>) : PastedRow
+    data class Refused(val reason: String?) : PastedRow
+    data object ReadOtherwise : PastedRow
+}
+
+internal data class PastedOutcome(val rows: List<PastedRow>, val extra: List<ShoppingListItemDto>)
+
+/**
+ * Šta je server uradio sa svakim poslatim redom: stavke sa istim tekstom (po
+ * redu), razlog odbijanja po broju reda, a stavke koje nijedan red ne prepozna
+ * idu na kraj spiska.
+ */
+internal fun pastedOutcome(lines: List<String>, response: PasteShoppingListItemsResponseDto): PastedOutcome {
+    val left = response.items.toMutableList()
+    val refused = response.rejectedLines.associateBy { it.lineNumber }
+    val rows = lines.mapIndexed { index, line ->
+        refused[index + 1]?.let { return@mapIndexed PastedRow.Refused(it.message?.takeIf(String::isNotBlank)) }
+        // Jedan red daje jednu stavku sa svojim tekstom; red koji server
+        // podeli („mleko, hleb") daje stavke sa tekstom delova, pa ide ispod.
+        // Isti red dva puta („mleko 2") dobija svaki svoju stavku.
+        val mine = left.firstOrNull { it.rawInput?.trim() == line.trim() }
+            ?: return@mapIndexed PastedRow.ReadOtherwise
+        left.remove(mine)
+        PastedRow.Saved(listOf(mine))
+    }
+    return PastedOutcome(rows, left)
+}
+
+private const val PASTE_CHUNK = 100
 
 internal fun ParsedDraftLine.toFlexibleDraftInput(): DraftItemInput {
     val requested = parseShoppingAmount(name)
