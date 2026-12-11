@@ -54,6 +54,30 @@ const paste = (() => {
     if (parts.length < 2 || parts.some(part => part.trim() && !word.test(part))) return [line];
     return parts.map(part => part.trim()).filter(Boolean);
   }
+  // „paradajz i krastavac“ su dve stavke, a „crni i beli luk“ dva luka, kao
+  // na serveru (ShoppingListTextParser.bothOf). Bez ovoga je pregled pisao
+  // „Biće dodato: 10“, a server dodao 11 (provera spiska 11.12.2026).
+  const and = /\s+(?:i|и)\s+/u;
+  const unitWord = /^(?:kg|g|gr|grama?|kil[aeou]|kilograma?|l|lit|litar|litr[ae]|ml|dl|kom|komada?|komadi|pak|kesic[ae]|kesica|kutij[ae]|flas[ae]|flaš[ae]|rolni|x|кг|г|л|мл|ком)$/iu;
+  const wordsOf = part => (part.match(/\p{L}{2,}/gu) || []).filter(w => !unitWord.test(w) && !/^(?:pola|пола)$/iu.test(w));
+  function bothOf(part) {
+    const line = withoutEmoji(part).replace(bullet, '').trim();
+    const found = and.exec(line);
+    if (!found) return [part];
+    let left = line.slice(0, found.index).trim();
+    const right = line.slice(found.index + found[0].length).trim();
+    if (and.test(right) || /(?:kil[aeou]|litar|litr[ae]|кил[аеоу]|литар|литр[ае])\s+(?:i|и)\s+(?:po|по)(?![\p{L}0-9])/iu.test(line)
+      || /^(?:po|pol|по)(?![\p{L}])/iu.test(right) || left.includes('(') || right.includes(')')) return [part];
+    const l = wordsOf(left);
+    const r = wordsOf(right);
+    if (!l.length || !r.length || l.length > 2 || r.length > 2) return [part];
+    const ending = w => w.toLowerCase().slice(-1);
+    if (l.length === 1 && r.length === 2 && left === l[0] && right.startsWith(r[0])
+      && l[0].length > 2 && r[0].length > 2 && ending(l[0]) === ending(r[0]) && 'aeiou'.includes(ending(l[0]))) {
+      left = `${left} ${r[1]}`;
+    }
+    return [left, right];
+  }
   const toQuantity = text => { const value = Number(text.replace(',', '.')); return Number.isFinite(value) ? value : 1; };
   function readLine(raw) {
     const written = withoutEmoji(raw).replace(bullet, '').trim();
@@ -75,7 +99,7 @@ const paste = (() => {
     const match = headingBefore.exec(line);
     const rest = match ? line.slice(match[0].length) : line;
     const head = match ? [{ text: match[0].trim(), skipped: 'heading' }] : [];
-    return head.concat(itemsOnLine(rest).map(readLine).filter(Boolean));
+    return head.concat(itemsOnLine(rest).flatMap(bothOf).map(readLine).filter(Boolean));
   });
 })();
 

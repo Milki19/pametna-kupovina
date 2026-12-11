@@ -154,4 +154,13 @@ class PastedListParserTest {
             assertEquals(text, 3.0, item.quantity, 0.0)
         }
     }
+
+    @Test
+    fun `dve stavke spojene sa i, kao na serveru`() {
+        assertEquals(listOf("paradajz", "krastavac"), PastedListParser.parse("paradajz i krastavac").map { it.name })
+        assertEquals(listOf("crni luk", "beli luk"), PastedListParser.parse("crni i beli luk").map { it.name })
+        assertEquals(1, PastedListParser.parse("kilo i po sira").size)
+        assertEquals(1, PastedListParser.parse("tečni sapun med i mleko").size)
+        assertEquals(1, PastedListParser.parse("so i biber (mlevene)").size)
+    }
 }

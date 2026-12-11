@@ -121,6 +121,44 @@ object PastedListParser {
 
     private val letter = Regex("\\p{L}")
 
+    // „paradajz i krastavac" su dve stavke, a „crni i beli luk" dva luka, kao
+    // na serveru (ShoppingListTextParser.bothOf). Bez ovoga je pregled pisao
+    // „Biće dodato: 10", a server dodao 11 (provera spiska 11.12.2026).
+    private val and = Regex("\\s+(?:i|и)\\s+")
+    private val kiloAndAHalf = Regex(
+        "(?:kil[aeou]|litar|litr[ae]|кил[аеоу]|литар|литр[ае])\\s+(?:i|и)\\s+(?:po|по)(?![\\p{L}0-9])",
+        RegexOption.IGNORE_CASE
+    )
+    private val halfAfter = Regex("^(?:po|pol|по)(?![\\p{L}])", RegexOption.IGNORE_CASE)
+    private val unitWord = Regex(
+        "^(?:kg|g|gr|grama?|kil[aeou]|kilograma?|l|lit|litar|litr[ae]|ml|dl|kom|komada?|komadi|pak|kesic[ae]" +
+            "|kesica|kutij[ae]|flas[ae]|flaš[ae]|rolni|x|кг|г|л|мл|ком|pola|пола)$",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun wordsOf(part: String): List<String> =
+        word.findAll(part).map { it.value }.filterNot { unitWord.matches(it) }.toList()
+
+    internal fun bothOf(part: String): List<String> {
+        val line = withoutEmoji(part).replace(bullet, "").trim()
+        val found = and.find(line) ?: return listOf(part)
+        var left = line.substring(0, found.range.first).trim()
+        val right = line.substring(found.range.last + 1).trim()
+        if (and.containsMatchIn(right) || kiloAndAHalf.containsMatchIn(line) || halfAfter.containsMatchIn(right) ||
+            '(' in left || ')' in right
+        ) return listOf(part)
+        val l = wordsOf(left)
+        val r = wordsOf(right)
+        if (l.isEmpty() || r.isEmpty() || l.size > 2 || r.size > 2) return listOf(part)
+        fun ending(word: String) = word.lowercase().last()
+        if (l.size == 1 && r.size == 2 && left == l[0] && right.startsWith(r[0]) &&
+            l[0].length > 2 && r[0].length > 2 && ending(l[0]) == ending(r[0]) && ending(l[0]) in "aeiou"
+        ) {
+            left = "$left ${r[1]}"
+        }
+        return listOf(left, right)
+    }
+
     fun parse(text: String): List<ParsedDraftLine> =
         preview(text).filterIsInstance<PastePreviewLine.Item>().map { it.line }
 
@@ -140,7 +178,7 @@ object PastedListParser {
             val heading = line.substring(0, line.length - rest.length).trim()
                 .takeIf(String::isNotEmpty)
                 ?.let { PastePreviewLine.Skipped(it, SkipReason.HEADING) }
-            listOfNotNull(heading).asSequence() + itemsOnLine(rest).asSequence().mapNotNull(::readLine)
+            listOfNotNull(heading).asSequence() + itemsOnLine(rest).flatMap(::bothOf).asSequence().mapNotNull(::readLine)
         }
         .toList()
 
