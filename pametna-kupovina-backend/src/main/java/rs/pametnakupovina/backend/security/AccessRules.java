@@ -64,8 +64,8 @@ public final class AccessRules {
 
             // Javno: cene su javne, a prijava greške ne traži nalog.
             new Rule(HttpMethod.POST, "/api/v1/products/*/reports", Access.DEVICE_OPTIONAL),
-            new Rule(HttpMethod.POST, "/api/v1/products/match-decisions", Access.PUBLIC),
-            new Rule(HttpMethod.POST, "/api/v1/products/match-decisions/*/feedback", Access.PUBLIC),
+            // POST /products/match-decisions i /feedback su zatvoreni (10.12.2026):
+            // nijedna aplikacija ih više ne zove, a bili su upis bez naloga.
             new Rule(HttpMethod.GET, "/api/v1/products/**", Access.PUBLIC),
             new Rule(HttpMethod.GET, "/api/v1/stores/nearby", Access.PUBLIC),
             new Rule(HttpMethod.GET, "/api/v1/retailers", Access.PUBLIC),

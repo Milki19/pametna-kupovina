@@ -12,7 +12,9 @@ import com.google.zxing.common.HybridBinarizer;
 import com.google.zxing.multi.GenericMultipleBarcodeReader;
 import com.google.zxing.qrcode.QRCodeReader;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.MemoryUsageSetting;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.rendering.ImageType;
 import org.apache.pdfbox.rendering.PDFRenderer;
 import org.springframework.http.HttpStatus;
@@ -33,6 +35,8 @@ import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import java.util.Set;
 
 /**
@@ -50,6 +54,18 @@ public class ReceiptFileCodes {
     private static final long MOST_PIXELS_TO_ENLARGE = 6_000_000L;
     private static final int MOST_PDF_PAGES = 3;
     private static final float PDF_DPI = 200f;
+    /** Ispod ovoga gust QR računa ionako ne može da se pročita. */
+    private static final float LEAST_PDF_DPI = 72f;
+    /** PDF se raspakuje samo u memoriji, i to najviše ovoliko. */
+    private static final long MOST_PDF_MEMORY = 64L * 1024 * 1024;
+    /**
+     * Čitanje jednog fajla zauzme jezgro i do stotinak MB; na serveru sa dva
+     * jezgra više od dva u isto vreme samo usporava sve ostalo.
+     */
+    private static final int MOST_AT_ONCE = 2;
+    private static final long LONGEST_WAIT_SECONDS = 15;
+
+    private final Semaphore reading = new Semaphore(MOST_AT_ONCE, true);
 
     private static final Map<DecodeHintType, Object> HINTS = Map.of(
             DecodeHintType.TRY_HARDER, Boolean.TRUE,
@@ -58,6 +74,23 @@ public class ReceiptFileCodes {
 
     /** @return tekst svakog QR koda u fajlu, bez ponavljanja, redom kako su nađeni */
     public List<String> read(byte[] file) {
+        try {
+            if (!reading.tryAcquire(LONGEST_WAIT_SECONDS, TimeUnit.SECONDS)) {
+                throw busy();
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw busy();
+        }
+
+        try {
+            return codesIn(file);
+        } finally {
+            reading.release();
+        }
+    }
+
+    private List<String> codesIn(byte[] file) {
         List<BufferedImage> images = looksLikePdf(file) ? pdfPages(file) : List.of(image(file));
         Set<String> codes = new LinkedHashSet<>();
 
@@ -99,17 +132,53 @@ public class ReceiptFileCodes {
     }
 
     private static List<BufferedImage> pdfPages(byte[] file) {
-        try (PDDocument document = Loader.loadPDF(file)) {
+        try (PDDocument document = Loader.loadPDF(
+                file, "", null, null, MemoryUsageSetting.setupMainMemoryOnly(MOST_PDF_MEMORY).streamCache)) {
             PDFRenderer renderer = new PDFRenderer(document);
+            // Ogromna slika unutar male strane čita se proređeno, ne cela.
+            renderer.setSubsamplingAllowed(true);
             List<BufferedImage> pages = new ArrayList<>();
 
             for (int page = 0; page < Math.min(document.getNumberOfPages(), MOST_PDF_PAGES); page++) {
-                pages.add(renderer.renderImageWithDPI(page, PDF_DPI, ImageType.GRAY));
+                pages.add(renderer.renderImageWithDPI(
+                        page, dpiFor(document.getPage(page).getCropBox()), ImageType.GRAY));
             }
             return pages;
         } catch (IOException | RuntimeException broken) {
+            if (broken instanceof ResponseStatusException refused) {
+                throw refused;
+            }
             throw unreadable("PDF ne može da se pročita. Pošalji screenshot računa.");
         }
+    }
+
+    /**
+     * Strana PDF-a sama kaže koliko je velika, pa mali fajl može da traži
+     * sliku od milijardu tačaka. Velika strana se crta sitnije, a strana
+     * kojoj ni to ne pomaže nije račun.
+     */
+    static float dpiFor(PDRectangle box) {
+        double widthInches = Math.abs(box.getWidth()) / 72.0;
+        double heightInches = Math.abs(box.getHeight()) / 72.0;
+        double area = widthInches * heightInches;
+
+        if (!(area > 0) || Double.isInfinite(area)) {
+            throw unreadable("PDF ne može da se pročita. Pošalji screenshot računa.");
+        }
+
+        double dpi = Math.min(PDF_DPI, Math.sqrt(MOST_PIXELS / area));
+
+        if (dpi < LEAST_PDF_DPI) {
+            throw unreadable("Strana PDF-a je prevelika. Pošalji screenshot računa.");
+        }
+        return (float) dpi;
+    }
+
+    private static ResponseStatusException busy() {
+        return new ResponseStatusException(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                "Server je trenutno zauzet čitanjem računa. Probaj ponovo za minut."
+        );
     }
 
     /**

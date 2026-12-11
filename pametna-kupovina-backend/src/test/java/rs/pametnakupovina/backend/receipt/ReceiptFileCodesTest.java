@@ -6,6 +6,7 @@ import com.google.zxing.qrcode.QRCodeWriter;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
+import org.apache.pdfbox.pdmodel.common.PDRectangle;
 import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory;
 import org.junit.jupiter.api.Test;
 import org.springframework.web.server.ResponseStatusException;
@@ -72,6 +73,34 @@ class ReceiptFileCodesTest {
         assertThatThrownBy(() -> codes.read("%PDF-1.7 pokvaren".getBytes()))
                 .isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("PDF ne može da se pročita");
+    }
+
+    /**
+     * Strana od 14400 × 14400 tačaka (200 inča) u fajlu od par KB: na 200 DPI
+     * to bi bila slika od 1,6 milijardi tačaka i server bi ostao bez memorije.
+     */
+    @Test
+    void aHugePdfPageIsRefusedBeforeItIsDrawn() throws Exception {
+        try (PDDocument document = new PDDocument(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            document.addPage(new PDPage(new PDRectangle(14400, 14400)));
+            document.save(out);
+
+            assertThat(out.size()).isLessThan(10_000);
+            assertThatThrownBy(() -> codes.read(out.toByteArray()))
+                    .isInstanceOf(ResponseStatusException.class)
+                    .hasMessageContaining("prevelika");
+        }
+    }
+
+    @Test
+    void aBigButSensiblePageIsDrawnSmallerAndAReceiptPageAsItWas() {
+        assertThat(ReceiptFileCodes.dpiFor(PDRectangle.LETTER)).isEqualTo(200f);
+        assertThat(ReceiptFileCodes.dpiFor(PDRectangle.A4)).isEqualTo(200f);
+        // A0: 33 × 47 inča; crta se sitnije, da stane u 25 miliona tačaka.
+        float a0 = ReceiptFileCodes.dpiFor(PDRectangle.A0);
+        assertThat(a0).isBetween(72f, 200f);
+        assertThat((PDRectangle.A0.getWidth() / 72f * a0) * (PDRectangle.A0.getHeight() / 72f * a0))
+                .isLessThanOrEqualTo(25_000_001f);
     }
 
     /** Kao ekran telefona: bela strana, QR u sredini, tekst iznad. */
