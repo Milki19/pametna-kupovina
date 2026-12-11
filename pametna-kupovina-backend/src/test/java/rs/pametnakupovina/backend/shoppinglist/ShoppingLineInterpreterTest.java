@@ -84,11 +84,79 @@ class ShoppingLineInterpreterTest {
         assertThat(water.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
         assertThat(water.targetQuantity()).isEqualByComparingTo("1750");
 
+        // A kind with no usual unit: the kind, any amount, the number left
+        // in its name. It was one product nobody sells (provera spiska 11.12.).
         kind("Vrat", "vrat", true, null);
         var neck = interpreter.interpret("Vrat 1,5");
-        assertThat(neck.matchingRule()).isEqualTo(ShoppingItemRule.EXACT_PRODUCT);
+        assertThat(neck.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
         assertThat(neck.name()).isEqualTo("Vrat 1,5");
+        assertThat(neck.category()).isEqualTo("Vrat");
         assertThat(neck.targetQuantity()).isNull();
+    }
+
+    @Test
+    void aDecimalBesideAKindWeighedOutIsKilograms() {
+        kind("svinjski vrat", "svinjski vrat", true, "g");
+        var neck = interpreter.interpret("svinjski vrat 1,5");
+        assertThat(neck.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
+        assertThat(neck.name()).isEqualTo("svinjski vrat");
+        assertThat(neck.targetQuantity()).isEqualByComparingTo("1500");
+        assertThat(neck.baseUnit()).isEqualTo("g");
+        assertThat(neck.quantity()).isEqualByComparingTo("1");
+
+        kind("sir", "sir", true, "g");
+        var cheese = interpreter.interpret("sir 500");
+        assertThat(cheese.targetQuantity()).isEqualByComparingTo("500");
+        assertThat(cheese.baseUnit()).isEqualTo("g");
+
+        // A whole number up to 30 still counts packages.
+        assertThat(interpreter.interpret("sir 2").quantity()).isEqualByComparingTo("2");
+    }
+
+    @Test
+    void wordsNoProductSaysStillLeaveTheKind() {
+        // "šunka narezana 200g" left the plan as one product nobody sells
+        // (provera spiska 11.12.2026): the kind stays, with its amount.
+        kind("šunka narezana", "sunka", false, "g");
+
+        var ham = interpreter.interpret("šunka narezana 200g");
+
+        assertThat(ham.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
+        assertThat(ham.normalizedCategory()).isEqualTo("sunka");
+        assertThat(ham.category()).isEqualTo("šunka narezana");
+        assertThat(ham.targetQuantity()).isEqualByComparingTo("200");
+        assertThat(ham.baseUnit()).isEqualTo("g");
+    }
+
+    @Test
+    void twoWordsTheOtherWayRoundAreTheKind() {
+        // "voda kisela 6x1,5l" was the brand "voda" of the kind "kisela"
+        // (temeljni test 11.12.2026).
+        kind("kisela voda", "kisela voda", true, "ml");
+
+        var water = interpreter.interpret("voda kisela 6x1,5l");
+
+        assertThat(water.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
+        assertThat(water.normalizedCategory()).isEqualTo("kisela voda");
+        assertThat(water.requiredBrand()).isNull();
+        assertThat(water.quantity()).isEqualByComparingTo("6");
+        assertThat(water.targetQuantity()).isEqualByComparingTo("1500");
+    }
+
+    @Test
+    void aLetterOffAKindIsThatKind() {
+        kind("mleko", "mleko", true, "ml");
+        when(resolver.kindWords()).thenReturn(java.util.Set.of("mleko", "meso", "jogurt"));
+
+        var milk = interpreter.interpret("mlko 2");
+
+        assertThat(milk.matchingRule()).isEqualTo(ShoppingItemRule.FLEXIBLE_CATEGORY);
+        assertThat(milk.normalizedCategory()).isEqualTo("mleko");
+        assertThat(milk.quantity()).isEqualByComparingTo("2");
+
+        // Nothing that close: still a product search with what was written.
+        var unknown = interpreter.interpret("tortilje");
+        assertThat(unknown.matchingRule()).isEqualTo(ShoppingItemRule.EXACT_PRODUCT);
     }
 
     @Test

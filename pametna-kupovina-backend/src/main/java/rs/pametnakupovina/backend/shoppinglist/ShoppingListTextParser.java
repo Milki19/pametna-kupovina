@@ -210,6 +210,10 @@ public class ShoppingListTextParser {
         private final Pattern multipackAfter;
         /** "6x1,5l vode": the same pack written first. */
         private final Pattern multipackBefore;
+        /** "1/2 kg sira", "3/4 l mleka": a fraction of a kilogram or a litre. */
+        private final Pattern fraction;
+        /** "pivo zaječarsko 0.5 6", "voda 1,5l 6": a size, then how many. */
+        private final Pattern sizeThenCount;
         /** "jogurte (3)", "sir (500g)", "kvasac (2 kesice)": the amount written in brackets. */
         private final Pattern amountInBrackets;
 
@@ -256,6 +260,12 @@ public class ShoppingListTextParser {
             multipackBefore = Pattern.compile(
                     "^(?<count>[0-9]{1,2})\\s*x\\s*(?<size>[0-9]+(?:[.,][0-9]+)?\\s*"
                             + size + ")\\s+(?<name>\\p{L}.*)$", FLAGS);
+            fraction = Pattern.compile(
+                    "(?<![0-9/.,])(?:(?<num>[1-9])\\s*/\\s*(?<den>[2-9])|(?<half>½)|(?<quarter>¼)|(?<three>¾))"
+                            + "(?![0-9/])(?=\\s*(?:" + size + ")(?!\\p{L}))", FLAGS);
+            sizeThenCount = Pattern.compile(
+                    "^(?<name>.*\\p{L}.*?)\\s+(?<size>[0-9]+[.,][0-9]+\\s*(?:" + size + ")?)(?!\\p{L})\\.?"
+                            + "\\s+(?<count>[0-9]{1,2})$", FLAGS);
             amountInBrackets = Pattern.compile(
                     "\\s*\\(\\s*(?<number>[0-9]+(?:[.,][0-9]+)?)\\s*(?:(?<piece>" + countedOrPacked + ")|(?<measure>"
                             + size + "(?!\\p{L})\\.?))?\\s*\\)", FLAGS);
@@ -529,6 +539,7 @@ public class ShoppingListTextParser {
         line = APPROXIMATELY.matcher(line).replaceAll("");
         line = withNote(line).line();
         line = units.spelled(line);
+        line = fractions(line, units);
         line = amountFromBrackets(line, units);
         line = units.spelled(amountInWords(line));
         line = multipackFirst(line, units);
@@ -592,8 +603,45 @@ public class ShoppingListTextParser {
         );
     }
 
-    /** "voda 6x1,5l" reads as "6x voda 1,5l": six packages of 1,5 l. */
+    /**
+     * "1/2 kg sira" is 0,5 kg. Read as written it was "2 kg" of a cheese
+     * named "1/", and the plan took a 1,2 kg cheese (temeljni test
+     * 11.12.2026). Only next to a unit, so a pack of "10/1" stays a count.
+     */
+    private static String fractions(String line, Units units) {
+        Matcher found = units.fraction.matcher(line);
+        StringBuilder out = new StringBuilder();
+        while (found.find()) {
+            BigDecimal value;
+            if (found.group("half") != null) {
+                value = new BigDecimal("0.5");
+            } else if (found.group("quarter") != null) {
+                value = new BigDecimal("0.25");
+            } else if (found.group("three") != null) {
+                value = new BigDecimal("0.75");
+            } else {
+                value = new BigDecimal(found.group("num"))
+                        .divide(new BigDecimal(found.group("den")), 3, java.math.RoundingMode.HALF_UP)
+                        .stripTrailingZeros();
+            }
+            found.appendReplacement(out, value.toPlainString().replace('.', ','));
+        }
+        found.appendTail(out);
+        return out.toString();
+    }
+
+    /**
+     * "voda 6x1,5l" reads as "6x voda 1,5l": six packages of 1,5 l. So does
+     * "voda 1,5 6": a size with a decimal point is never a count, and the
+     * whole number after it is. "pivo zaječarsko 0.5 6" kept "0.5" in the
+     * kind and found no Zaječarsko (provera spiska 11.12.2026).
+     */
     private static String multipackFirst(String line, Units units) {
+        Matcher sized = units.sizeThenCount.matcher(line);
+        if (sized.matches() && !"0".equals(sized.group("count"))) {
+            return sized.group("count") + "x " + sized.group("name").trim() + " "
+                    + sized.group("size").replaceAll("\\s+", "");
+        }
         for (Pattern pattern : List.of(units.multipackAfter, units.multipackBefore)) {
             Matcher pack = pattern.matcher(line);
             if (pack.matches()) {

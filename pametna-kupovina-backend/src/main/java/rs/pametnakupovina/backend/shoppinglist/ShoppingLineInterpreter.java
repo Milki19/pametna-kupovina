@@ -80,6 +80,43 @@ public class ShoppingLineInterpreter {
     }
 
     public InterpretedLine interpret(ParsedShoppingListLine line) {
+        ParsedShoppingListLine turned = turnedAround(line);
+        return interpretAsWritten(turned == null ? line : turned);
+    }
+
+    /**
+     * "voda kisela", "luk crni": two words a list writes the other way round
+     * from the dictionary. Read as written, "voda kisela 6x1,5l" was the
+     * brand "voda" of the kind "kisela" and had no price (temeljni test
+     * 11.12.2026). Only when the words as written are no kind of their own
+     * and the other order is one exactly.
+     */
+    private ParsedShoppingListLine turnedAround(ParsedShoppingListLine line) {
+        String name = line.name() == null ? "" : line.name().trim();
+        String[] words = name.split("\\s+");
+        if (words.length != 2 || !words[0].chars().allMatch(Character::isLetter)
+                || !words[1].chars().allMatch(Character::isLetter)) {
+            return null;
+        }
+        if (intentResolver.resolve(name).filter(ShoppingIntentResolver.ResolvedShoppingIntent::exactAlias).isPresent()) {
+            return null;
+        }
+        String other = words[1] + " " + words[0];
+        boolean exact = intentResolver.resolve(other)
+                .filter(ShoppingIntentResolver.ResolvedShoppingIntent::exactAlias).isPresent()
+                || intentResolver.resolveForms(other)
+                .filter(found -> found.intent().exactAlias()).isPresent();
+        if (!exact) {
+            return null;
+        }
+        String withAmount = line.nameWithAmount() != null && line.nameWithAmount().startsWith(name)
+                ? other + line.nameWithAmount().substring(name.length())
+                : line.nameWithAmount();
+        return new ParsedShoppingListLine(other, line.rawInput(), line.quantity(), line.targetQuantity(),
+                line.baseUnit(), withAmount, line.bareNumber(), line.piecesInPack(), line.packsNamed());
+    }
+
+    private InterpretedLine interpretAsWritten(ParsedShoppingListLine line) {
         // A number can be part of the kind itself: "3 u 1" is instant coffee.
         if (line.bareNumber() != null) {
             var whole = intentResolver.resolve(line.nameWithAmount())
@@ -119,7 +156,9 @@ public class ShoppingLineInterpreter {
         }
 
         if (intent == null) {
-            return kindByName(line);
+            return byNameIfAny(line)
+                    .or(() -> respelledLine(line))
+                    .orElseGet(() -> product(line));
         }
 
         BigDecimal packages = line.quantity();
@@ -140,8 +179,20 @@ public class ShoppingLineInterpreter {
             } else if ("ml".equals(intent.defaultBaseUnit())) {
                 target = line.bareNumber().multiply(ONE_THOUSAND).stripTrailingZeros();
                 unit = "ml";
+            } else if ("g".equals(intent.defaultBaseUnit()) && kilograms(line.bareNumber())) {
+                // "svinjski vrat 1,5": half a piece of meat is no count, so a
+                // kind weighed out reads it as kilograms. It was one product
+                // nobody sells, and left the plan (provera spiska 11.12.2026).
+                target = line.bareNumber().multiply(ONE_THOUSAND).stripTrailingZeros();
+                unit = "g";
+            } else if ("g".equals(intent.defaultBaseUnit()) && grams(line.bareNumber())) {
+                // "sir 500": grams, the way a cheese is weighed.
+                target = line.bareNumber().stripTrailingZeros();
+                unit = "g";
             } else {
-                return product(line);
+                // The kind is known, the number is not: the kind, any amount,
+                // with the number still in its name for the shopper to read.
+                return choice(line.nameWithAmount(), name, intent, null, packages, null, null);
             }
         }
 
@@ -228,7 +279,20 @@ public class ShoppingLineInterpreter {
                             intent.normalizedAlias(), normalizer) == null) {
                 return choice(withSize(name, size), withSize(kindWords, size), intent, null, packages, target, unit);
             }
-            return kindByName(line);
+            // The kind first and a word after it that no product of the kind
+            // and no name says: still the kind, and the plan says what it
+            // found instead. "šunka narezana 200g" was one product nobody
+            // sells and left the plan (provera spiska 11.12.2026). Words
+            // before the kind ("Plantaže smederevka belo vino") name one
+            // product, as before.
+            Optional<InterpretedLine> named = byNameIfAny(line);
+            if (named.isPresent()) {
+                return named.get();
+            }
+            if (normalizer.normalize(kindPhrase).startsWith(intent.normalizedAlias() + " ")) {
+                return choice(withSize(name, size), withSize(kindWords, size), intent, null, packages, target, unit);
+            }
+            return product(line);
         }
 
         return choice(
@@ -248,6 +312,20 @@ public class ShoppingLineInterpreter {
                 || (line.rawInput() != null && PIECE_WORD.matcher(line.rawInput()).find());
     }
 
+    /** "1,5", "0,75": a weight in kilograms, never a count. */
+    private static boolean kilograms(BigDecimal number) {
+        return number.stripTrailingZeros().scale() > 0
+                && number.signum() > 0
+                && number.compareTo(BigDecimal.TEN) < 0;
+    }
+
+    /** "500", "250": grams, too many to be packages. */
+    private static boolean grams(BigDecimal number) {
+        return number.stripTrailingZeros().scale() <= 0
+                && number.compareTo(BigDecimal.valueOf(50)) >= 0
+                && number.compareTo(BigDecimal.valueOf(5000)) <= 0;
+    }
+
     private static boolean isCount(BigDecimal number) {
         return number.stripTrailingZeros().scale() <= 0
                 && number.signum() > 0
@@ -261,6 +339,37 @@ public class ShoppingLineInterpreter {
      * products have a price; anything else is looked up as one product.
      */
     private InterpretedLine kindByName(ParsedShoppingListLine line) {
+        return byNameIfAny(line).orElseGet(() -> product(line));
+    }
+
+    /**
+     * "mlko" read as "mleko": the line again with a misspelled word as the
+     * dictionary has it, where that finds a kind (SpellingFix). The amount
+     * and the count stay as written.
+     */
+    private Optional<InterpretedLine> respelledLine(ParsedShoppingListLine line) {
+        java.util.Set<String> words = intentResolver.kindWords();
+        if (words == null) {
+            return Optional.empty();
+        }
+        return SpellingFix.fix(line.name(), words)
+                .map(fixed -> new ParsedShoppingListLine(
+                        fixed,
+                        line.rawInput(),
+                        line.quantity(),
+                        line.targetQuantity(),
+                        line.baseUnit(),
+                        SpellingFix.fix(line.nameWithAmount(), words).orElse(line.nameWithAmount()),
+                        line.bareNumber(),
+                        line.piecesInPack(),
+                        line.packsNamed()))
+                .filter(fixed -> intentResolver.resolve(fixed.name()).isPresent()
+                        || intentResolver.resolveForms(fixed.name()).isPresent())
+                .map(this::interpret)
+                .filter(read -> read.matchingRule() == ShoppingItemRule.FLEXIBLE_CATEGORY);
+    }
+
+    private Optional<InterpretedLine> byNameIfAny(ParsedShoppingListLine line) {
         String written = line.name() == null ? "" : line.name().trim();
         // "pelene za bebu": diapers are for babies whether or not their
         // names say it, so the purpose is dropped where nothing says it.
@@ -285,13 +394,13 @@ public class ShoppingLineInterpreter {
             }
             String wanted = WantedWords.pattern(words, null, normalizer);
             if (wanted != null && intentResolver.productsMatch(wanted)) {
-                return byName(line, written.equals(name) ? words : written, words, packages);
+                return Optional.of(byName(line, written.equals(name) ? words : written, words, packages));
             }
             if (written.equals(ShoppingListTextParser.withoutPurpose(written))) {
                 break;
             }
         }
-        return product(line);
+        return Optional.empty();
     }
 
     private InterpretedLine byName(

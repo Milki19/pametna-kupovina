@@ -534,6 +534,25 @@ public class ShoppingIntentResolver {
                 .single();
     }
 
+    /**
+     * The one-word names of active kinds ("mleko", "jogurt"), for reading a
+     * line with a letter off (SpellingFix). Remembered until the catalogue
+     * changes.
+     */
+    public java.util.Set<String> kindWords() {
+        return memo.remember(List.of("kindWords"), () -> java.util.Set.copyOf(jdbcClient.sql("""
+                        SELECT DISTINCT alias.normalized_alias
+                        FROM app.shopping_intent_alias AS alias
+                        JOIN app.shopping_intent AS intent
+                          ON intent.id = alias.shopping_intent_id
+                         AND intent.active = TRUE
+                        WHERE POSITION(' ' IN alias.normalized_alias) = 0
+                          AND LENGTH(alias.normalized_alias) >= 4
+                        """)
+                .query(String.class)
+                .list()));
+    }
+
     public boolean isKnownBrand(String value) {
         return memo.remember(
                 List.of("isKnownBrand", String.valueOf(value)),

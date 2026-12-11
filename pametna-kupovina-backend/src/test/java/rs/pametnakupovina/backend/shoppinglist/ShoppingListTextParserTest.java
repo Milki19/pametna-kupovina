@@ -416,4 +416,38 @@ class ShoppingListTextParserTest {
         assertThat(parseOne("6 jaja L").name()).isEqualTo("jaja L");
         assertThat(parseOne("Flaša za vodu").name()).isEqualTo("Flaša za vodu");
     }
+
+    @Test
+    void aSizeThenACountIsThatManyOfTheSize() {
+        // "pivo zaječarsko 0.5 6" kept "0.5" in the kind and found no
+        // Zaječarsko (provera spiska 11.12.2026).
+        ParsedShoppingListLine beer = parseOne("pivo zaječarsko 0.5 6");
+        assertThat(beer.name()).isEqualTo("pivo zaječarsko");
+        assertThat(beer.quantity()).isEqualByComparingTo("6");
+        assertThat(beer.bareNumber()).isEqualByComparingTo("0.5");
+
+        ParsedShoppingListLine water = parseOne("voda 1,5l 6");
+        assertThat(water.name()).isEqualTo("voda");
+        assertThat(water.quantity()).isEqualByComparingTo("6");
+        assertThat(water.targetQuantity()).isEqualByComparingTo("1500");
+        assertThat(water.baseUnit()).isEqualTo("ml");
+
+        // A percentage is no size, and two whole numbers stay as they were.
+        assertThat(parseOne("mleko 2,8% 2").name()).isNotEqualTo("mleko");
+        assertThat(parseOne("pelene 4 2").quantity()).isEqualByComparingTo("1");
+    }
+
+    @Test
+    void aFractionBesideAUnitIsThatMuch() {
+        // "1/2 kg sira" was 2 kg of a cheese named "1/" (temeljni test 11.12.2026).
+        ParsedShoppingListLine cheese = parseOne("1/2 kg sira");
+        assertThat(cheese.name()).isEqualTo("sira");
+        assertThat(cheese.targetQuantity()).isEqualByComparingTo("500");
+        assertThat(cheese.baseUnit()).isEqualTo("g");
+        assertThat(parseOne("sir 1/2 kg").targetQuantity()).isEqualByComparingTo("500");
+        assertThat(parseOne("3/4 l mleka").targetQuantity()).isEqualByComparingTo("750");
+        assertThat(parseOne("½ kg mesa").targetQuantity()).isEqualByComparingTo("500");
+        // A pack written "10/1" is no fraction.
+        assertThat(parseOne("toalet papir 10/1").name()).isEqualTo("toalet papir 10/1");
+    }
 }
