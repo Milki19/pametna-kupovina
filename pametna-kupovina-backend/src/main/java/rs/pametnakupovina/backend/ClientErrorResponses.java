@@ -75,7 +75,7 @@ public class ClientErrorResponses {
     public ResponseEntity<Map<String, Object>> unreadable(HttpMessageNotReadableException exception) {
         return refused(new ResponseStatusException(
                 HttpStatus.BAD_REQUEST,
-                "Zahtev nije ispravan. Proveri unete vrednosti: broj mora biti broj."
+                "Zahtev nije ispravan: podaci nisu u očekivanom obliku. Proveri unete vrednosti."
         ));
     }
 
