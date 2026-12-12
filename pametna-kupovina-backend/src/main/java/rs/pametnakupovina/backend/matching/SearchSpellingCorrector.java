@@ -195,7 +195,8 @@ public class SearchSpellingCorrector {
     /**
      * Two words the same number of slips away: the one that starts with the
      * same letter wins, because a first letter is rarely the one mistyped,
-     * then the word for the thing itself over a brand that sounds like it.
+     * then a form of the same word, then the word for the thing itself over a
+     * brand that sounds like it.
      */
     private static boolean closerInSpirit(
             VocabularyWord candidate,
@@ -209,6 +210,15 @@ public class SearchSpellingCorrector {
 
         if (candidateKeepsFirstLetter != closestKeepsFirstLetter) {
             return candidateKeepsFirstLetter;
+        }
+
+        // "mesa" is a form of "meso", not a slip of "meda" (V178): the word
+        // of the same stem is the one meant.
+        String stem = SerbianWordForms.stem(word);
+        boolean candidateSameStem = SerbianWordForms.stem(candidate.word()).equals(stem);
+        boolean closestSameStem = SerbianWordForms.stem(closest.word()).equals(stem);
+        if (candidateSameStem != closestSameStem) {
+            return candidateSameStem;
         }
 
         if (candidate.sourceRank() != closest.sourceRank()) {

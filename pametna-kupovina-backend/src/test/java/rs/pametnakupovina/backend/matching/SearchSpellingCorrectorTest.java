@@ -33,6 +33,7 @@ class SearchSpellingCorrectorTest {
                         new VocabularyWord("kiselo", 1),
                         new VocabularyWord("bela", 2),
                         new VocabularyWord("meso", 1),
+                        new VocabularyWord("meda", 1),
                         new VocabularyWord("cokolada", 1),
                         new VocabularyWord("peso", 2),
                         new VocabularyWord("imlek", 2)
@@ -45,6 +46,12 @@ class SearchSpellingCorrectorTest {
         assertThat(corrector.corrections("helb")).containsExactly("hleb");
         assertThat(corrector.corrections("jogrut")).containsExactly("jogurt");
         assertThat(corrector.corrections("jabke")).containsExactly("jabuke");
+    }
+
+    /** "mesa" is a form of "meso"; "meda" (honey, V178) is first in the alphabet only. */
+    @Test
+    void aFormOfTheSameWordBeforeAnotherWordAsClose() {
+        assertThat(corrector.corrections("mlevenog mesa")).first().isEqualTo("mlevenog meso");
     }
 
     @Test
