@@ -7,6 +7,7 @@ import { saved } from '../core/storage.js';
 import { flushDelete, MAX_QUANTITY } from './list.js';
 import { distinctScenarios, recommendation, selectedType } from './plan.js';
 import { pickTyping, searchable, searchLocation } from './prices.js';
+import { ask } from '../core/ask.js';
 
 let matching = null;
 let matchingFor = null;
@@ -337,7 +338,7 @@ async function wrongProduct(itemId) {
   const planItem = recommendation && (distinctScenarios(recommendation).find(x => x.type === selectedType)
     || recommendation.recommendedBalance).items.find(i => i.itemId === itemId);
   const name = planItem ? planItem.requestedName : '';
-  if (!confirm(`Označi proizvod za „${name}“ kao pogrešan i izaberi drugi?`)) return;
+  if (!(await ask(`Označi proizvod za „${name}“ kao pogrešan i izaberi drugi?`, { ok: 'Izaberi drugi' }))) return;
   const listId = saved.get('listId');
   const list = await api('GET', `shopping-lists/${listId}`);
   const item = list.items.find(i => i.id === itemId);

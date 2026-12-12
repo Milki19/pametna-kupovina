@@ -187,13 +187,14 @@ async function showRecommendation() {
     return failed('Preporuke', error, '#/preporuke');
   }
   renderRecommendation();
-  loadUnlocated(listId, recommendation);
+  loadUnlocated(listId, recommendation, origin);
 }
 
-async function loadUnlocated(listId, result) {
+async function loadUnlocated(listId, result, origin) {
   try {
     result.unlocatedPriceOptions = await api('GET',
-      `shopping-lists/${listId}/recommendations/unlocated-price-options?date=${result.requestedDate}`);
+      `shopping-lists/${listId}/recommendations/unlocated-price-options?date=${result.requestedDate}`
+      + (origin ? `&latitude=${origin.lat}&longitude=${origin.lng}` : ''));
   } catch (error) {
     return; // Samo poređenje: plan je već tu.
   }
@@ -308,7 +309,8 @@ function unlocatedSummary(options) {
   const shown = unlocatedOpen ? options : options.slice(0, 3);
   return `<div class="section">Lanci bez poznate adrese ${pill(options.length)}</div>` +
     notice('Ovi lanci ne objavljuju adrese prodavnica, pa nisu u planu. Cene su samo za poređenje.', 'warn') +
-    `<div class="card flush">${shown.map(o => `<div class="list-row"><div class="row"><div class="grow name">${esc(o.retailerName)}</div>
+    `<div class="card flush">${shown.map(o => `<div class="list-row"><div class="row"><div class="grow name">${esc(o.retailerName)}${o.place
+        ? ` <span class="muted small">· ${esc(o.place)}${o.distanceKm != null ? `, ${number(Math.round(o.distanceKm), 0)} km` : ''}</span>` : ''}</div>
       <span class="price">${Math.abs(o.highestBasketCost - o.lowestBasketCost) < 0.005 ? money(o.lowestBasketCost) : `${number(o.lowestBasketCost, 2)} – ${money(o.highestBasketCost)}`}</span></div>
       <div class="muted small">${o.coveredItems} od ${o.totalItems} ${plural(o.totalItems, 'stavke', 'stavke', 'stavki')}${o.priceListCount > 1
         ? ` · ${o.priceListCount} cenovnika, ne znamo koji važi kod tebe` : ''}</div></div>`).join('')}</div>` +

@@ -3,7 +3,11 @@
 
 import { clientToken, saved } from './storage.js';
 
-const VERSION = '2.0';
+// Broj iz ?v= kojim index.html učitava app.js, da „O aplikaciji“ i prijave
+// grešaka kažu stvarnu verziju (pisalo je 2.0 uz app.js 2.2.5).
+const VERSION = (() => {
+  try { return new URL(import.meta.url).searchParams.get('v') || '2.3'; } catch (error) { return '2.3'; }
+})();
 
 /**
  * Greška koju kupac vidi samo kao poruku (sesija, brisanje spiska) ide i na

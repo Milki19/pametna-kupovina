@@ -16,6 +16,7 @@ import { listState } from './list.js';
 import { showMore } from './more.js';
 import { addProduct } from './prices.js';
 import { onListKeys } from './sales.js';
+import { ask } from '../core/ask.js';
 
 // ---------- Nalog na ekranu Više ----------
 
@@ -105,9 +106,10 @@ function clearBrowser() {
 
 async function signOut() {
   const state = account.state || {};
-  if (!confirm(state.signedIn
+  if (!(await ask(state.signedIn
     ? 'Odjaviti se? Ovaj pregledač više ne vidi spisak, račune ni kartice. Vraćaju se kad se ponovo prijaviš.'
-    : 'Izaći iz domaćinstva? Zajednički spisak, računi i kartice ostaju ukućanima, a ovde počinješ ispočetka.')) return;
+    : 'Izaći iz domaćinstva? Zajednički spisak, računi i kartice ostaju ukućanima, a ovde počinješ ispočetka.',
+    { ok: state.signedIn ? 'Odjavi se' : 'Izađi', danger: true }))) return;
   await api('DELETE', 'sessions/current');
   clearBrowser();
   Object.assign(account, { state: null, devices: [], error: null });
@@ -120,7 +122,7 @@ async function signOut() {
 }
 
 async function removeDevice(el) {
-  if (!confirm(`Ukloniti telefon „${el.dataset.name}“? Taj telefon se odjavljuje sa naloga i više ne vidi spisak, račune ni kartice. Na njemu počinje ispočetka.`)) return;
+  if (!(await ask(`Ukloniti telefon „${el.dataset.name}“? Taj telefon se odjavljuje sa naloga i više ne vidi spisak, račune ni kartice. Na njemu počinje ispočetka.`, { ok: 'Ukloni', danger: true }))) return;
   await api('DELETE', `accounts/devices/${el.dataset.id}`);
   showMore();
   toast('Telefon je uklonjen.');
@@ -448,7 +450,7 @@ async function addReceiptLines(receipt, lines) {
 /** Račun se briše sa servera zajedno sa stavkama; Navike i potrošnja se računaju ponovo. */
 async function deleteReceipt(el) {
   const receipt = spending.receipts?.find(r => String(r.id) === el.dataset.receipt);
-  if (!receipt || !confirm(`Obrisati račun iz ${receipt.shopName || 'prodavnice'} od ${money(Number(receipt.totalAmount))}? Briše se i iz potrošnje i Navika.`)) return;
+  if (!receipt || !(await ask(`Obrisati račun iz ${receipt.shopName || 'prodavnice'} od ${money(Number(receipt.totalAmount))}? Briše se i iz potrošnje i Navika.`, { ok: 'Obriši', danger: true }))) return;
   await api('DELETE', `receipts/${receipt.id}`);
   toast('Račun je obrisan.');
   return showSpending();
@@ -586,9 +588,10 @@ const accountForms = {
 
 async function deleteAccount() {
   const shared = account.state?.household;
-  if (!confirm(shared
+  if (!(await ask(shared
     ? 'Ovaj pregledač izlazi iz domaćinstva i briše sve sa sebe. Zajednički spisak, računi i kartice ostaju ukućanima.'
-    : 'Obrisati spisak, račune, kartice i sve podatke ovog uređaja sa servera? Ovo se ne može vratiti.')) return;
+    : 'Obrisati spisak, račune, kartice i sve podatke ovog uređaja sa servera? Ovo se ne može vratiti.',
+    { ok: 'Obriši', danger: true }))) return;
   await api('DELETE', 'accounts/me');
   clearBrowser();
   Object.assign(account, { state: null, devices: [], error: null });

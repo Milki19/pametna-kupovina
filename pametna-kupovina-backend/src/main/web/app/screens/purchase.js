@@ -8,6 +8,7 @@ import { saved } from '../core/storage.js';
 import { household, shareTrip } from '../core/household.js';
 import { listState, refresh } from './list.js';
 import { distinctScenarios, mapsUrl, onTheWay, quantityLine, recommendation, scenarioTitle, selectedType, storeAddress } from './plan.js';
+import { ask } from '../core/ask.js';
 
 /** Kupuje se samo ono što ima prodavnicu u planu; stavke bez nje se ne broje. */
 /** Gde stavka stoji: gore ono što još treba, dole sklopljeno kupljeno i preskočeno. */
@@ -17,9 +18,9 @@ const purchaseGroup = (purchase, item) =>
 const purchaseOpen = {};
 let purchaseRedraw = null;
 
-function startPurchase() {
+async function startPurchase() {
   const s = distinctScenarios(recommendation).find(x => x.type === selectedType) || recommendation.recommendedBalance;
-  if (saved.get('purchase') && !confirm('Započni novu kupovinu? Napredak prethodne kupovine se briše.')) return;
+  if (saved.get('purchase') && !(await ask('Započni novu kupovinu? Napredak prethodne kupovine se briše.', { ok: 'Započni' }))) return;
   saved.set('purchase', { startedAt: new Date().toISOString(), listId: saved.get('listId'), scenario: s, checked: {}, skipped: {},
     walking: recommendation.assumptions?.travelMode === 'WALKING' });
   location.hash = '#/kupovina';

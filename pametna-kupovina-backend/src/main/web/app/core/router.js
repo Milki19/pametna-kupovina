@@ -8,6 +8,7 @@ import { saved } from './storage.js';
 import { endTrip, shareTrip } from './household.js';
 import { clearList, deleteItem, flushDelete, listState, mergeAllDuplicates, mergeDuplicates, removeBought, renderList, saveItem, showList } from '../screens/list.js';
 import { addText, submitPaste } from '../screens/paste.js';
+import { ask } from './ask.js';
 
 // Spisak (i Nalepi) je prvi ekran, pa stiže sa app.js. Ostali ekrani su
 // posebni delovi (esbuild splitting) i učitavaju se tek kad zatrebaju, ili
@@ -201,8 +202,8 @@ const actions = {
   'pick-better': lazy('matching', ({ picking, pickProduct }) => pickProduct(picking.better.product, true)),
   'pick-keep': lazy('matching', ({ picking, pickProduct }) => pickProduct(picking.better.chosen, true)),
   'lost-list-ok': () => { saved.set('listLost', null); renderList(); },
-  'finish-purchase': () => {
-    if (!confirm('Završi kupovinu? Posle toga biraš da li se kupljeno sklanja sa spiska.')) return;
+  'finish-purchase': async () => {
+    if (!(await ask('Završi kupovinu? Posle toga biraš da li se kupljeno sklanja sa spiska.', { ok: 'Završi' }))) return;
     const purchase = saved.get('purchase');
     saved.set('purchase', null);
     saved.set('purchaseDone', {
@@ -220,9 +221,9 @@ const actions = {
   'skip-item': lazy('purchase', ({ movePurchaseItem }, el) => movePurchaseItem(el.dataset.item, 'skipped')),
   'unskip-item': lazy('purchase', ({ movePurchaseItem }, el) => movePurchaseItem(el.dataset.item, 'active')),
   'remove-bought': removeBought,
-  'clear-list': () => {
+  'clear-list': async () => {
     const count = listState.list.items.length;
-    if (!confirm(`Obrisati ceo spisak (${counted(count, 'stavka', 'stavke', 'stavki')})? Ovo ne može da se vrati.`)) return;
+    if (!(await ask(`Obrisati ceo spisak (${counted(count, 'stavka', 'stavke', 'stavki')})? Ovo ne može da se vrati.`, { ok: 'Obriši', danger: true }))) return;
     return clearList();
   },
   'start-new-list': clearList,
@@ -236,7 +237,7 @@ const actions = {
   'show-card': lazy('cards', ({ cards, renderCards }, el) => { cards.shown = Number(el.dataset.id); renderCards(); }),
   'close-card': lazy('cards', ({ cards, renderCards }) => { cards.shown = null; renderCards(); }),
   'delete-card': lazy('cards', async ({ cards, showCards }, el) => {
-    if (!confirm('Obrisati ovu karticu?')) return;
+    if (!(await ask('Obrisati ovu karticu? Briše se sa naloga, pa i sa tvojih drugih uređaja.', { ok: 'Obriši', danger: true }))) return;
     await api('DELETE', `loyalty-cards/${el.dataset.id}`);
     cards.shown = null;
     await showCards();

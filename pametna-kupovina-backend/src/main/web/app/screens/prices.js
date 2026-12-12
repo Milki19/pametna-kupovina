@@ -38,12 +38,19 @@ function searchLocation() {
 }
 
 /** Tri najjeftinija lanca, a lanac na akciji uvek među njima, kao u aplikaciji. */
+/** Cenovnik stariji od dve nedelje: lanac ga nije osvežio. */
+const STALE_DAYS = 14;
+const stale = a => a.latestPriceDate && (Date.now() - new Date(a.latestPriceDate).getTime()) / 86400000 > STALE_DAYS;
+
 function shortList(offers) {
   // Lanac čiju cenu treba proveriti ide na kraj, ma koliko izgledala niska.
-  const rank = a => [a.priceNeedsCheck ? 1 : 0, a.minimumEffectivePrice ?? Number.MAX_VALUE];
+  // Pa lanci bez radnje u krugu od 20 km i stari cenovnici: jeftinije u Kuli
+  // ili Novoj Pazovi ne pomaže kupcu na Vračaru (test 11.12.2026).
+  const rank = a => [a.priceNeedsCheck ? 1 : 0, a.nearby === false ? 1 : 0, stale(a) ? 1 : 0,
+    a.minimumEffectivePrice ?? Number.MAX_VALUE];
   const sorted = [...offers].sort((a, b) => {
     const [x, y] = [rank(a), rank(b)];
-    return x[0] - y[0] || x[1] - y[1];
+    return x[0] - y[0] || x[1] - y[1] || x[2] - y[2] || x[3] - y[3];
   });
   const first = sorted.slice(0, 3);
   const onSale = a => a.discountPercent && !a.priceNeedsCheck;
@@ -84,7 +91,7 @@ function productCard(p, index, act = 'add-product', times = 0) {
             ? pill('Nema ga u radnjama blizu tebe', 'warn')
             : `<div class="muted small">Najbliža radnja koja ga ima: ${distance(p.nearestStoreMeters / 1000)}</div>`) : ''}
           ${shortList(p.availability || []).map(a => `<div class="${a.discountPercent ? tier(a.discountPercent) : ''}">
-            <div class="row small"><span class="grow">${esc(a.retailerName)}</span>
+            <div class="row small"><span class="grow">${esc(a.retailerName)}${a.nearby === false ? ' <span class="muted">· daleko</span>' : ''}</span>
             <span class="muted">${shortDate(a.latestPriceDate)}</span>
             <b class="${a.discountPercent ? 'sale-price' : ''}">${a.minimumEffectivePrice != null ? 'od ' + money(a.minimumEffectivePrice) : 'bez cene'}</b></div>
             ${a.discountPercent ? saleLine(a.discountPercent, a.saleRegularPrice, a.saleEndDate) : ''}</div>`).join('')}
@@ -202,6 +209,22 @@ function unitPriceLabel(offer, product) {
   return offer.unitPrice != null ? `jed. ${money(offer.unitPrice)}` : null;
 }
 
+/** Redovi istog lanca sa istom cenom i datumom, jednom, sa brojem formata. */
+function onceBy(rows, key) {
+  const seen = new Map();
+  for (const row of rows) {
+    const k = key(row);
+    const kept = seen.get(k);
+    if (kept) kept.formats++;
+    else seen.set(k, { ...row, formats: 1 });
+  }
+  return [...seen.values()];
+}
+const sameOffersOnce = offers => onceBy(offers, o => [o.retailerName, o.effectivePrice, o.regularPrice, o.priceDate,
+  o.priceNeedsCheck, o.priceStale, o.packageCount, o.saleEndDate].join('|'));
+const sameChangesOnce = history => onceBy(history, p => [p.retailerName, p.priceDate, p.previousEffectivePrice,
+  p.effectivePrice].join('|'));
+
 async function showProduct(id) {
   screen({ title: 'Cene proizvoda', back: productFrom, html: spinner('Učitavam ponude…') });
   let product;
@@ -210,7 +233,9 @@ async function showProduct(id) {
   } catch (error) {
     return failed('Cene proizvoda', error, `#/proizvod/${id}`);
   }
-  const offers = [...product.offers].sort((a, b) =>
+  // Isti lanac, ista cena istog dana u više formata radnji (IDEA, Roda,
+  // Mercator) je jedna ponuda, ne tri reda (test 11.12.2026).
+  const offers = sameOffersOnce(product.offers).sort((a, b) =>
     (a.priceNeedsCheck - b.priceNeedsCheck) || (!!a.priceStale - !!b.priceStale) || (isCaseOf(a, product) - isCaseOf(b, product)) || (a.effectivePrice - b.effectivePrice));
   // Stara cena (cenovnik stariji nego što lanac inače kasni) ne ulazi u poređenje.
   const comparable = offers.filter(o => !o.priceNeedsCheck && !o.priceStale && !isCaseOf(o, product));
@@ -244,7 +269,7 @@ async function showProduct(id) {
         return `<div class="card ${cheapest ? 'selected' : ''} ${off ? tier(off) : ''}"><div class="row top-align">
           <span class="letter">${esc(o.retailerName.trim().charAt(0).toUpperCase())}</span>
           <div class="grow"><div class="name">${esc(o.retailerName)}</div>
-            <div class="muted small">${esc(offerScope(o))} · cene od ${shortDate(o.priceDate)}</div>
+            <div class="muted small">${esc(o.formats > 1 ? `${o.formats} vrste radnji` : offerScope(o))} · cene od ${shortDate(o.priceDate)}</div>
             ${off ? saleLine(off, o.regularPrice, o.saleEndDate) : ''}
             ${isCaseOf(o, product) ? `<div class="small" style="color:var(--on-amber)">Pakovanje od ${o.packageCount / single} kom · ${money(o.effectivePrice * single / o.packageCount)} po komadu</div>` : ''}
             ${o.priceNeedsCheck ? `<div class="muted small">Manje od pola uobičajene cene u drugim lancima</div>${pill('Proveri cenu', 'warn')}` : ''}
@@ -254,9 +279,9 @@ async function showProduct(id) {
             ${unitPriceLabel(o, product) ? `<div class="muted small">${unitPriceLabel(o, product)}</div>` : ''}</div>
         </div></div>`;
       }).join('') : notice('Za ovaj proizvod još nema važećih cena.')) +
-      (product.priceHistory.length ? `<div class="section">Poslednje promene cena</div><div class="card flush">${product.priceHistory.map(p => `
+      (product.priceHistory.length ? `<div class="section">Poslednje promene cena</div><div class="card flush">${sameChangesOnce(product.priceHistory).map(p => `
         <div class="list-row row"><div class="grow"><div>${esc(p.retailerName)}</div>
-        <div class="muted small">${esc([date(p.priceDate), p.storeName, p.storeFormatName].filter(Boolean).join(' · '))}</div></div>
+        <div class="muted small">${esc([date(p.priceDate), ...(p.formats > 1 ? [] : [p.storeName, p.storeFormatName])].filter(Boolean).join(' · '))}</div></div>
         ${p.previousEffectivePrice != null ? `<span class="strike muted small" aria-label="Pre: ${money(p.previousEffectivePrice)}">${money(p.previousEffectivePrice)}</span><span class="muted" aria-hidden="true">→</span>` : ''}
         <span class="price">${money(p.effectivePrice)}</span></div>`).join('')}</div>` : '')
   });
