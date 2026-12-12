@@ -131,11 +131,6 @@ internal fun householdNotices(
     return notices
 }
 
-private fun canNotify(context: Context) =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
-        PackageManager.PERMISSION_GRANTED
-
 private fun ensureChannels(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java)
     manager.createNotificationChannel(
@@ -158,7 +153,12 @@ private fun openApp(context: Context): PendingIntent = PendingIntent.getActivity
 )
 
 internal fun postHouseholdNotices(context: Context, notices: List<HouseholdNotice>) {
-    if (notices.isEmpty() || !canNotify(context)) return
+    if (notices.isEmpty()) return
+    // Provera stoji ovde, uz notify, da je lint vidi (MissingPermission).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+        PackageManager.PERMISSION_GRANTED
+    ) return
     ensureChannels(context)
     notices.forEach { notice ->
         NotificationManagerCompat.from(context).notify(
