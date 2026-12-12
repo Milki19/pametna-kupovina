@@ -30,6 +30,14 @@ class SpellingFixTest {
     }
 
     @Test
+    void ofTwoCloseWordsTheOneOfTheSameStem() {
+        // "mesa" is one letter off "meso" and "meda", but a form of "meso".
+        Set<String> meatAndHoney = Set.of("meso", "meda", "med");
+        assertThat(SpellingFix.fix("mlevenog mesa", meatAndHoney)).contains("mlevenog meso");
+        assertThat(SpellingFix.fix("meda", meatAndHoney)).isEmpty();
+    }
+
+    @Test
     void oneEdit() {
         assertThat(SpellingFix.oneEditApart("mleko", "mlkeo")).isTrue();
         assertThat(SpellingFix.oneEditApart("mleko", "mleka")).isTrue();

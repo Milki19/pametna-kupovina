@@ -1,6 +1,7 @@
 package rs.pametnakupovina.backend.shoppinglist;
 
 import rs.pametnakupovina.backend.matching.SerbianTextTransliterator;
+import rs.pametnakupovina.backend.matching.SerbianWordForms;
 
 import java.util.Optional;
 import java.util.Set;
@@ -44,7 +45,7 @@ final class SpellingFix {
     }
 
     private static String closest(String word, Set<String> words) {
-        String found = null;
+        java.util.List<String> close = new java.util.ArrayList<>();
         for (String candidate : words) {
             if (candidate.length() < SHORTEST
                     || candidate.charAt(0) != word.charAt(0)
@@ -52,12 +53,18 @@ final class SpellingFix {
                     || !oneEditApart(word, candidate)) {
                 continue;
             }
-            if (found != null) {
-                return null;
-            }
-            found = candidate;
+            close.add(candidate);
         }
-        return found;
+        if (close.size() == 1) {
+            return close.getFirst();
+        }
+        // "mesa" is one letter off "meso" and "meda" (V178), but a form of
+        // "meso" only: the word that shares its stem is the one meant.
+        String stem = SerbianWordForms.stem(word);
+        java.util.List<String> sameStem = close.stream()
+                .filter(candidate -> SerbianWordForms.stem(candidate).equals(stem))
+                .toList();
+        return sameStem.size() == 1 ? sameStem.getFirst() : null;
     }
 
     /** One letter added, dropped, changed, or two side by side swapped. */
