@@ -75,7 +75,8 @@ final class PlanCandidateFinder {
             List<Line> lines,
             Map<Long, List<KindType>> typesOfKind,
             List<Long> chains,
-            Map<Long, Map<Long, BigDecimal>> pieceGrams
+            Map<Long, Map<Long, BigDecimal>> pieceGrams,
+            Map<Long, List<String>> variantPatterns
     ) {
     }
 
@@ -154,6 +155,21 @@ final class PlanCandidateFinder {
               AND item.target_quantity IS NOT NULL
             """;
 
+    /** {@code variant_rule} of the plan's query, per chain (V177). */
+    static final String VARIANT_RULES_SQL = """
+            SELECT chain.id AS retailer_id,
+                   rule.name_pattern
+            FROM app.retailer AS chain
+            JOIN app.market AS market ON market.id = chain.market_id
+            JOIN app.variant_name_rule AS rule
+              ON rule.active
+             AND (rule.market_id = market.id
+                  OR (rule.market_id IS NULL AND rule.language = market.default_language))
+            WHERE chain.id IN (
+                SELECT plan_store.retailer_id FROM app.store AS plan_store
+                WHERE plan_store.id IN (:storeIds))
+            """;
+
     static Asked ask(JdbcClient jdbcClient, Map<String, Object> params) {
         List<Line> lines = jdbcClient.sql(LINES_SQL).params(params).query((resultSet, row) -> {
             java.sql.Array families = resultSet.getArray("member_families");
@@ -202,7 +218,12 @@ final class PlanCandidateFinder {
                         .put(resultSet.getLong("b"), resultSet.getBigDecimal("d"));
             }
         });
-        return new Asked(lines, types, chains, grams);
+        Map<Long, List<String>> variants = new HashMap<>();
+        jdbcClient.sql(VARIANT_RULES_SQL).params(params).query(resultSet -> {
+            variants.computeIfAbsent(resultSet.getLong("retailer_id"), ignored -> new ArrayList<>())
+                    .add(resultSet.getString("name_pattern"));
+        });
+        return new Asked(lines, types, chains, grams, variants);
     }
 
     /**
@@ -211,23 +232,96 @@ final class PlanCandidateFinder {
      */
     static List<PlanOfferChooser.Candidate> find(PlanProducts products, Asked asked, Set<Long> boughtFamilies) {
         List<PlanOfferChooser.Candidate> found = new ArrayList<>();
+        List<Free> free = new ArrayList<>();
         for (Line line : asked.lines()) {
             boolean flexible = "FLEXIBLE_CATEGORY".equals(line.matchingRule());
             if (flexible && line.intentId() != null) {
-                withAKind(products, asked, line, boughtFamilies, found);
+                withAKind(products, asked, line, boughtFamilies, found, free);
             } else if (flexible
                     || ("EXACT_PRODUCT".equals(line.matchingRule())
                         && ("AUTO_MATCHED".equals(line.matchingStatus()) || "CONFIRMED".equals(line.matchingStatus())))
                     || ("PRODUCT_FAMILY".equals(line.matchingRule()) && "CONFIRMED".equals(line.matchingStatus()))) {
-                withoutAKind(products, asked, line, boughtFamilies, found);
+                withoutAKind(products, asked, line, boughtFamilies, found, free);
             }
         }
+        usualSizes(found, free);
         return found;
+    }
+
+    /**
+     * 1 for a product with a variant word the flexible line does not name
+     * ({@code variant_rule}, V177): "coca cola" ranks Coca Cola Lime after
+     * the plain one.
+     */
+    static int unnamedVariant(Asked asked, Line line, PlanProducts.Product product) {
+        if (!"FLEXIBLE_CATEGORY".equals(line.matchingRule()) || asked.variantPatterns() == null) {
+            return 0;
+        }
+        String said = line.category() == null ? "" : line.category();
+        for (String pattern : asked.variantPatterns().getOrDefault(product.retailerId(), List.of())) {
+            if (Boolean.TRUE.equals(PgRegex.matches(product.normalizedName(), pattern))
+                    && !Boolean.TRUE.equals(PgRegex.matches(said, pattern))) {
+                return 1;
+            }
+        }
+        return 0;
+    }
+
+    /** A candidate's own pack size where neither its line nor its kind says one ({@code free_size}). */
+    private record Free(int index, long itemId, BigDecimal size, String unit) {
+    }
+
+    /**
+     * {@code free_size}: the pack's own size for a flexible line with no
+     * amount, no bounds and a kind with no usual size or loose weight.
+     */
+    static BigDecimal freeSize(Line line, boolean byTheKilogram, BigDecimal oneSize, String oneUnit) {
+        boolean free = "FLEXIBLE_CATEGORY".equals(line.matchingRule())
+                && line.targetQuantity() == null
+                && line.minPackageQuantity() == null
+                && line.maxPackageQuantity() == null
+                && line.defaultMinPackageQuantity() == null
+                && line.defaultMaxPackageQuantity() == null
+                && line.defaultBaseUnit() == null
+                && !Boolean.TRUE.equals(line.weighedOut())
+                && !byTheKilogram
+                && oneSize != null && oneSize.signum() > 0
+                && oneUnit != null;
+        return free ? oneSize : null;
+    }
+
+    /**
+     * {@code usual_size} and the {@code size_rank} of {@code candidate_row}:
+     * a pack under a third of the lower middle size of its line's packs (in
+     * the same unit) ranks as the wrong size, so "med" is a jar, not a 15 g
+     * sachet (test 11.12.2026). PERCENTILE_DISC(0.5) is the value at
+     * position ceil(n / 2).
+     */
+    static void usualSizes(List<PlanOfferChooser.Candidate> found, List<Free> free) {
+        Map<String, List<BigDecimal>> sizes = new HashMap<>();
+        for (Free one : free) {
+            sizes.computeIfAbsent(one.itemId() + "|" + one.unit(), ignored -> new ArrayList<>()).add(one.size());
+        }
+        Map<String, BigDecimal> middle = new HashMap<>();
+        sizes.forEach((key, list) -> {
+            list.sort(BigDecimal::compareTo);
+            middle.put(key, list.get((list.size() - 1) / 2));
+        });
+        for (Free one : free) {
+            BigDecimal usual = middle.get(one.itemId() + "|" + one.unit());
+            if (usual != null && one.size().multiply(THREE).compareTo(usual) < 0) {
+                PlanOfferChooser.Candidate c = found.get(one.index());
+                found.set(one.index(), new PlanOfferChooser.Candidate(
+                        c.itemId(), c.retailerId(), c.retailerProductId(), c.packageSize(), c.packageUnit(),
+                        c.packages(), c.targetAmount(), c.kindRank(), c.uncommonRank(), c.wantedRank(),
+                        c.looseRank(), c.oversizeRank(), 2, c.packWeight(), c.boughtRank(), c.typicalPrice()));
+            }
+        }
     }
 
     /** The first half: a line with an active kind, by the products of its types. */
     private static void withAKind(PlanProducts products, Asked asked, Line line, Set<Long> bought,
-                                  List<PlanOfferChooser.Candidate> found) {
+                                  List<PlanOfferChooser.Candidate> found, List<Free> free) {
         List<KindType> types = asked.typesOfKind().getOrDefault(line.intentId(), List.of());
         Map<Long, BigDecimal> gramsByMarket = asked.pieceGrams().getOrDefault(line.id(), Map.of());
         boolean askedForPieces = "piece".equals(line.requiredBaseUnit()) && line.targetQuantity() != null;
@@ -290,11 +384,15 @@ final class PlanCandidateFinder {
                     }
                     int uncommon = line.uncommonNamePattern() != null
                             && Boolean.TRUE.equals(PgRegex.matches(product.normalizedName(), line.uncommonNamePattern()))
-                            ? 1 : 0;
+                            ? 1 : unnamedVariant(asked, line, product);
                     int loose = Boolean.TRUE.equals(line.weighedOut()) && line.targetQuantity() == null
                             && !byTheKilogram ? 1 : 0;
                     int oversize = oversize(line, packages, size, wanted,
                             "piece".equals(line.defaultBaseUnit()) ? TWO : QUARTER_OVER);
+                    BigDecimal freeSize = freeSize(line, byTheKilogram, oneSize, product.baseUnit());
+                    if (freeSize != null) {
+                        free.add(new Free(found.size(), line.id(), freeSize, product.baseUnit()));
+                    }
                     found.add(new PlanOfferChooser.Candidate(
                             line.id(), product.retailerId(), product.id(), size, unit, packages, wanted,
                             type.matchPriority(), uncommon, wantedRank(line.wantedNamePattern(), product.normalizedName()),
@@ -309,7 +407,7 @@ final class PlanCandidateFinder {
 
     /** The second half: an exact product, a family, or a category without an active kind. */
     private static void withoutAKind(PlanProducts products, Asked asked, Line line, Set<Long> bought,
-                                     List<PlanOfferChooser.Candidate> found) {
+                                     List<PlanOfferChooser.Candidate> found, List<Free> free) {
         boolean flexible = "FLEXIBLE_CATEGORY".equals(line.matchingRule());
         for (Long chainId : asked.chains()) {
             PlanProducts.Chain chain = products.chains.get(chainId);
@@ -349,9 +447,13 @@ final class PlanCandidateFinder {
                         sizeRank = oneSize == null ? 1 : 0;
                     }
                 }
+                BigDecimal freeSize = freeSize(line, byTheKilogram, oneSize, product.baseUnit());
+                if (freeSize != null) {
+                    free.add(new Free(found.size(), line.id(), freeSize, product.baseUnit()));
+                }
                 found.add(new PlanOfferChooser.Candidate(
                         line.id(), product.retailerId(), product.id(), size, unit, packages, wanted,
-                        flexible ? NO_KIND : 0, 0, wantedRank(line.wantedNamePattern(), product.normalizedName()),
+                        flexible ? NO_KIND : 0, flexible ? unnamedVariant(asked, line, product) : 0, wantedRank(line.wantedNamePattern(), product.normalizedName()),
                         0, oversize(line, packages, size, wanted, QUARTER_OVER), sizeRank,
                         packWeight(line, byPiece, byTheKilogram, packages),
                         boughtRank(product, bought), product.typicalPrice()));

@@ -159,6 +159,9 @@ public class CanonicalProductSearchService {
         List<ScoredRow> pageRows = scoredRows.subList(fromIndex, toIndex);
         var knownRetailers = searchRepository.findKnownRetailers(pageRows.stream()
                 .map(row -> row.source().productFamilyId()).toList());
+        // Each chain with how far its nearest shop is: the same five-minute
+        // answer the order above read, so no second look at the map.
+        Map<Long, Double> chainMeters = ranked.chainMeters();
         Map<Long, List<ProductRetailerAvailability>> availabilityByFamily =
                 searchRepository.findAvailability(
                                 pageRows.stream()
@@ -171,9 +174,9 @@ public class CanonicalProductSearchService {
                                         .ProductAvailabilityRow
                                         ::productFamilyId,
                                 Collectors.mapping(
-                                        CanonicalProductSearchRepository
-                                                .ProductAvailabilityRow
-                                                ::availability,
+                                        row -> near == null
+                                                ? row.availability()
+                                                : row.availability().near(chainMeters.get(row.retailerId())),
                                         Collectors.toList()
                                 )
                         ));
@@ -315,7 +318,8 @@ public class CanonicalProductSearchService {
         if (kind.isPresent()) {
             rows = withKindFamilies(rows, normalizedQuery, kind.get(), includeWithoutPrice);
         }
-        Map<Long, Double> nearestMeters = nearestMeters(rows, near);
+        Map<Long, Double> chains = near == null || rows.isEmpty() ? Map.of() : chainMeters(near);
+        Map<Long, Double> nearestMeters = nearestMeters(rows, chains);
         Map<Long, Integer> nearness = near == null && kind.isPresent()
                 ? spread(rows)
                 : bands(nearestMeters);
@@ -375,7 +379,7 @@ public class CanonicalProductSearchService {
                 )
                 .toList();
 
-        return new RankedQuery(correctedQuery, scoredRows, nearestMeters);
+        return new RankedQuery(correctedQuery, scoredRows, nearestMeters, chains);
     }
 
     /** Words that say how much, not what: "1 5 l", "x 2", "pola kg", "oko". */
@@ -458,23 +462,24 @@ public class CanonicalProductSearchService {
      * minutes: twenty searches from one place measured the shops of the
      * whole city twenty times (proba 5.11.2026: 2,15 s cold, 0,53 s warm).
      */
-    private Map<Long, Double> nearestMeters(List<CanonicalProductSearchRow> rows, PreciseLocation near) {
-        if (near == null || rows.isEmpty()) {
-            return Map.of();
-        }
-        // A place is part of a key only rounded, and five minutes at most.
-        Map<Long, Double> chains = near.isRough()
-                ? memo.rememberShared(
-                        List.of("nearestChains", near.latitude(), near.longitude()),
-                        () -> searchRepository.nearestChainMeters(near.latitude(), near.longitude()))
-                : searchRepository.nearestChainMeters(near.latitude(), near.longitude());
-        if (chains.isEmpty()) {
+    private Map<Long, Double> nearestMeters(List<CanonicalProductSearchRow> rows, Map<Long, Double> chains) {
+        if (rows.isEmpty() || chains.isEmpty()) {
             return Map.of();
         }
         return CanonicalProductSearchRepository.nearestStoreMeters(
                 searchRepository.chainsSelling(
                         rows.stream().map(CanonicalProductSearchRow::productFamilyId).distinct().toList()),
                 chains);
+    }
+
+    /** How far each chain's nearest shop is, within 20 km of here. */
+    private Map<Long, Double> chainMeters(PreciseLocation near) {
+        // A place is part of a key only rounded, and five minutes at most.
+        return near.isRough()
+                ? memo.rememberShared(
+                        List.of("nearestChains", near.latitude(), near.longitude()),
+                        () -> searchRepository.nearestChainMeters(near.latitude(), near.longitude()))
+                : searchRepository.nearestChainMeters(near.latitude(), near.longitude());
     }
 
     /**
@@ -711,7 +716,10 @@ public class CanonicalProductSearchService {
     private record RankedQuery(
             String correctedQuery,
             List<ScoredRow> rows,
-            Map<Long, Double> nearestMeters
+            Map<Long, Double> nearestMeters,
+            // How far each chain's nearest shop is: the page's availability
+            // reads it again without a second look at the map.
+            Map<Long, Double> chainMeters
     ) {
     }
 

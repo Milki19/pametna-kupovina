@@ -17,6 +17,16 @@ public record UnlocatedPriceOption(
         BigDecimal lowestBasketCost,
         BigDecimal highestBasketCost,
         int priceListCount,
-        String caveat
+        String caveat,
+        // The town its list is for, where we can tell, and how far the
+        // middle of that town's known shops is from the shopper.
+        String place,
+        Double distanceKm
 ) {
+    public UnlocatedPriceOption(String retailerCode, String retailerName, int coveredItems, int totalItems,
+                                BigDecimal lowestBasketCost, BigDecimal highestBasketCost, int priceListCount,
+                                String caveat) {
+        this(retailerCode, retailerName, coveredItems, totalItems, lowestBasketCost, highestBasketCost,
+                priceListCount, caveat, null, null);
+    }
 }

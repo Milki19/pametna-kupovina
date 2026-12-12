@@ -23,6 +23,18 @@ import java.util.List;
 @Service
 public class ShoppingListMatchingService {
 
+    /** Helpers that check pasted lines side by side ({@link #checkPasted}). */
+    private static final java.util.concurrent.ExecutorService PASTE_CHECKS =
+            new java.util.concurrent.ThreadPoolExecutor(
+                    3, 3, 60, java.util.concurrent.TimeUnit.SECONDS,
+                    new java.util.concurrent.SynchronousQueue<>(),
+                    task -> {
+                        Thread thread = new Thread(task, "paste-check");
+                        thread.setDaemon(true);
+                        return thread;
+                    },
+                    new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
+
     private static final Logger log =
             LoggerFactory.getLogger(ShoppingListMatchingService.class);
 
@@ -181,20 +193,29 @@ public class ShoppingListMatchingService {
             return pasted;
         }
 
-        List<ShoppingListItemResponse> checked = new ArrayList<>();
+        // Each line asks the database on its own, and a line new to the
+        // catalogue's memo costs a search: 98 pasted lines took 21,5 s one
+        // after another (temeljni test 11.12.2026). A few helpers check
+        // lines side by side; when they are all busy the request's own thread
+        // checks the line, so a paste is never slower than before and the
+        // helpers never take more than their share of connections.
+        List<java.util.concurrent.Future<ShoppingListItemResponse>> checks = new ArrayList<>();
         for (ShoppingListItemResponse item : pasted.items()) {
             if (item.matchingStatus() == ShoppingItemMatchingStatus.CONFIRMED) {
-                checked.add(item);
+                checks.add(java.util.concurrent.CompletableFuture.completedFuture(item));
                 continue;
             }
+            checks.add(PASTE_CHECKS.submit(() -> checkPastedLine(listId, caller, item)));
+        }
+        List<ShoppingListItemResponse> checked = new ArrayList<>();
+        for (int index = 0; index < checks.size(); index++) {
             try {
-                checked.add(item.matchingRule() == ShoppingItemRule.FLEXIBLE_CATEGORY
-                        ? checkByName(listId, item)
-                        : check(listId, item, caller, true).updated());
-            } catch (RuntimeException failure) {
-                log.warn("Pasted item {} of list {} was not checked",
-                        item.id(), listId, failure);
-                checked.add(item);
+                checked.add(checks.get(index).get());
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                checked.add(pasted.items().get(index));
+            } catch (java.util.concurrent.ExecutionException failure) {
+                checked.add(pasted.items().get(index));
             }
         }
 
@@ -204,6 +225,22 @@ public class ShoppingListMatchingService {
                 List.copyOf(checked),
                 pasted.rejectedLines()
         );
+    }
+
+    private ShoppingListItemResponse checkPastedLine(
+            Long listId,
+            DeviceCaller caller,
+            ShoppingListItemResponse item
+    ) {
+        try {
+            return item.matchingRule() == ShoppingItemRule.FLEXIBLE_CATEGORY
+                    ? checkByName(listId, item)
+                    : check(listId, item, caller, true).updated();
+        } catch (RuntimeException failure) {
+            log.warn("Pasted item {} of list {} was not checked",
+                    item.id(), listId, failure);
+            return item;
+        }
     }
 
     /**

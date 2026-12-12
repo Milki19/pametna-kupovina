@@ -170,9 +170,17 @@ public final class WantedWords {
     private WantedWords() {
     }
 
+    /**
+     * The words the line does not ask for. A term holds a long word by its
+     * stem ("\\msunk(?:|a|e…)"), so "šunka" asked for itself is found by the
+     * stem too: by the word alone, "šunka" ruled out every ham and the plan
+     * had no price for it (test 11.12.2026), as "morska so" every sea salt.
+     */
     private static String notAsked(List<String> words, List<String> terms) {
         return words.stream()
-                .filter(word -> terms.stream().noneMatch(term -> term.contains(word)))
+                .filter(word -> terms.stream().noneMatch(term -> term.contains(word)
+                        || (SerbianWordForms.stem(word).length() >= 4
+                            && term.contains("\\m" + SerbianWordForms.stem(word)))))
                 .map(word -> word.length() > 4 ? word + "[a-z]*" : word)
                 .collect(Collectors.joining("|"));
     }

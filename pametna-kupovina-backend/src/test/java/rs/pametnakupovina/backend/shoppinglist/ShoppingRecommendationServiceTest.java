@@ -19,6 +19,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -236,7 +237,7 @@ class ShoppingRecommendationServiceTest {
         NearbyStore priceList = store(3L, "C");
         when(nearbyRepository.findPricingEligibleNearby(SERBIA, 44.0, 19.0, 15_000, 20))
                 .thenReturn(List.of(nearby));
-        when(offerRepository.findPriceListEntriesWithoutLocation(SERBIA))
+        when(offerRepository.findPriceListEntriesWithoutLocation(eq(SERBIA), any(), any()))
                 .thenReturn(List.of(new StoreShoppingOfferRepository.PriceListEntry(
                         3L, "C", "Lanac C", "Cenovnik C"
                 )));
@@ -270,6 +271,38 @@ class ShoppingRecommendationServiceTest {
         assertThat(apart).isEqualTo(together.unlocatedPriceOptions());
         // On their own, the nearby shops are not priced again.
         assertThat(askedFor).flatExtracting(ids -> ids).containsExactly(3L);
+    }
+
+    @Test
+    void aChainWhosePriceListIsForAFarTownComesLast() {
+        ShoppingListRepository listRepository = mock(ShoppingListRepository.class);
+        NearbyStoreRepository nearbyRepository = mock(NearbyStoreRepository.class);
+        StoreShoppingOfferRepository offerRepository = mock(StoreShoppingOfferRepository.class);
+        ShoppingRecommendationService service = new ShoppingRecommendationService(
+                listRepository, nearbyRepository, offerRepository, mock(RouteMatrixProvider.class),
+                new ShoppingOptimizationProperties(), markets());
+        ShoppingListItemResponse milk = item(1L, "Mleko", 101L);
+        when(listRepository.findById(10L)).thenReturn(Optional.of(new ShoppingListResponse(
+                10L, "Test korpa", OffsetDateTime.now(), OffsetDateTime.now(), List.of(milk))));
+        NearbyStore far = store(3L, "KULA");
+        NearbyStore near = store(4L, "BG");
+        when(offerRepository.findPriceListEntriesWithoutLocation(eq(SERBIA), eq(44.8), eq(20.5)))
+                .thenReturn(List.of(
+                        new StoreShoppingOfferRepository.PriceListEntry(
+                                3L, "KULA", "Cash & Carry Plus Kula", "Cenovnik", "Kula", 120_400.0),
+                        new StoreShoppingOfferRepository.PriceListEntry(
+                                4L, "BG", "Lanac BG", "Cenovnik", "Beograd", 3_000.0)));
+        when(offerRepository.findOffers(eq(10L), anyList(), eq(DATE), eq(true)))
+                .thenAnswer(call -> offersFor(call.getArgument(1), List.of(
+                        offer(far, milk, 80, 3001L),
+                        offer(near, milk, 120, 4001L))));
+
+        List<UnlocatedPriceOption> options = service.unlocatedPriceOptions(10L, DATE, 44.8, 20.5);
+
+        assertThat(options).extracting(UnlocatedPriceOption::retailerCode).containsExactly("BG", "KULA");
+        assertThat(options.getLast().place()).isEqualTo("Kula");
+        assertThat(options.getLast().distanceKm()).isEqualTo(120.4);
+        assertThat(options.getLast().caveat()).contains("Kula, oko 120 km");
     }
 
     @Test
@@ -435,7 +468,9 @@ class ShoppingRecommendationServiceTest {
                 DATE
         )).isInstanceOf(ResponseStatusException.class)
                 .hasMessageContaining("Potvrdite važne stavke")
-                .hasMessageContaining("5");
+                // The shopper reads the item's name, not its id.
+                .hasMessageContaining("Mleko")
+                .hasMessageNotContaining("[5]");
     }
 
     @Test

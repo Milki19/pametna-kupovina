@@ -76,7 +76,7 @@ public class ShoppingRecommendationController {
         return plan == null ? answer : answer.detailsOf(plan);
     }
 
-    /** The chains without shop addresses; no location needed. */
+    /** The chains without shop addresses; the location is optional. */
     @GetMapping("/{listId}/recommendations/unlocated-price-options")
     public List<UnlocatedPriceOption> unlocatedPriceOptions(
             @ListRef Long listId,
@@ -86,10 +86,19 @@ public class ShoppingRecommendationController {
                     required = false
             )
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE)
-            LocalDate date
+            LocalDate date,
+            // Optional: with it a chain whose list is for a far town comes
+            // last.
+            @RequestParam(name = "latitude", required = false) Double latitude,
+            @RequestParam(name = "longitude", required = false) Double longitude
     ) {
         shoppingListService.requireOwnedList(listId, caller.accountId());
 
-        return recommendationService.unlocatedPriceOptions(listId, date);
+        if (latitude == null || longitude == null
+                || !Double.isFinite(latitude) || !Double.isFinite(longitude)
+                || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
+            return recommendationService.unlocatedPriceOptions(listId, date);
+        }
+        return recommendationService.unlocatedPriceOptions(listId, date, latitude, longitude);
     }
 }

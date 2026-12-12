@@ -41,6 +41,7 @@ public class CanonicalProductSearchRepository {
             AVAILABILITY_ROW_MAPPER = (resultSet, rowNumber) ->
             new ProductAvailabilityRow(
                     resultSet.getLong("product_family_id"),
+                    resultSet.getLong("retailer_id"),
                     new ProductRetailerAvailability(
                             resultSet.getString("retailer_code"),
                             resultSet.getString("retailer_name"),
@@ -322,6 +323,7 @@ public class CanonicalProductSearchRepository {
 
         return jdbcClient.sql("""
                         SELECT presence.product_family_id,
+                               retailer.id AS retailer_id,
                                retailer.code AS retailer_code,
                                retailer.name AS retailer_name,
                                presence.latest_price_date,
@@ -573,6 +575,7 @@ public class CanonicalProductSearchRepository {
 
     record ProductAvailabilityRow(
             Long productFamilyId,
+            Long retailerId,
             ProductRetailerAvailability availability
     ) {
     }

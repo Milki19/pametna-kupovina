@@ -5,6 +5,9 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.transaction.CannotCreateTransactionException;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -61,6 +64,35 @@ public class ClientErrorResponses {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, BUSY_RETRY_AFTER_SECONDS)
                 .body(body);
+    }
+
+    /**
+     * A body that is not JSON, or a word where a number goes: Spring's own
+     * answer was "Bad Request" in English with no message (temeljni test
+     * 11.12.2026). The client shows this one.
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> unreadable(HttpMessageNotReadableException exception) {
+        return refused(new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Zahtev nije ispravan. Proveri unete vrednosti: broj mora biti broj."
+        ));
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    public ResponseEntity<Map<String, Object>> missing(MissingServletRequestParameterException exception) {
+        return refused(new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Nedostaje podatak „" + exception.getParameterName() + "“."
+        ));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> mismatched(MethodArgumentTypeMismatchException exception) {
+        return refused(new ResponseStatusException(
+                HttpStatus.BAD_REQUEST,
+                "Podatak „" + exception.getName() + "“ nije ispravan."
+        ));
     }
 
     /** Screenshot računa je mali; veći fajl ni ne stigne do čitanja. */

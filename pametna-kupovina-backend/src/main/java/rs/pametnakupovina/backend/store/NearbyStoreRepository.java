@@ -121,7 +121,10 @@ public class NearbyStoreRepository {
                                    store.external_code,
                                    store.name AS store_name,
                                    store.address,
-                                   store.city,
+                                   -- A city that is only the country ("Srbija" for every IDEA,
+                                   -- whose locator gives none) says nothing (test 11.12.2026).
+                                   NULLIF(BTRIM(store.city), (SELECT store_market.name FROM app.market AS store_market
+                                                               WHERE store_market.id = retailer.market_id)) AS city,
                                    ST_Y(
                                        store.location::geometry
                                    ) AS latitude,

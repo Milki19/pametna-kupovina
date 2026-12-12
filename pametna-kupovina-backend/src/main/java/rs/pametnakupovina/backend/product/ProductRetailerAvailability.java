@@ -9,6 +9,13 @@ import java.time.LocalDate;
  * @param discountPercent  how much the sale takes off, in whole percent;
  *                         null without a sale
  * @param saleEndDate      the last day of the sale, when the chain says
+ * @param nearestStoreMeters metres to the chain's nearest shop within 20 km
+ *                         of the place searched from; null when the place
+ *                         is not sent or the chain has no shop that near
+ * @param nearby           whether the chain has a shop within 20 km; null
+ *                         when the search sent no place. Clients list the
+ *                         chains nearby first: a cheaper price in Kula or
+ *                         Nova Pazova is no use in Belgrade (test 11.12.2026)
  */
 public record ProductRetailerAvailability(
         String retailerCode,
@@ -22,7 +29,9 @@ public record ProductRetailerAvailability(
         boolean priceNeedsCheck,
         BigDecimal saleRegularPrice,
         Integer discountPercent,
-        LocalDate saleEndDate
+        LocalDate saleEndDate,
+        Double nearestStoreMeters,
+        Boolean nearby
 ) {
 
     public ProductRetailerAvailability(
@@ -48,7 +57,16 @@ public record ProductRetailerAvailability(
                         ? null : saleRegularPrice,
                 Discounts.percent(saleRegularPrice, minimumEffectivePrice),
                 Discounts.percent(saleRegularPrice, minimumEffectivePrice) == null
-                        ? null : saleEndDate
+                        ? null : saleEndDate,
+                null,
+                null
         );
+    }
+
+    /** The same chain, with how far its nearest shop is from the place searched from. */
+    public ProductRetailerAvailability near(Double meters) {
+        return new ProductRetailerAvailability(retailerCode, retailerName, latestPriceDate, storeCount,
+                formatCount, minimumEffectivePrice, priceNeedsCheck, saleRegularPrice, discountPercent,
+                saleEndDate, meters, meters != null);
     }
 }

@@ -34,6 +34,9 @@ import java.util.stream.Collectors;
 @Service
 public class ShoppingRecommendationService {
 
+    /** A chain's price list for a town farther than this comes last. */
+    static final double FAR_PRICE_LIST_KM = 50;
+
     /** ponytail: krug i broj dodatnih radnji su procena; podesiti po povratnim informacijama. */
     private static final int FARTHER_RADIUS_METERS = 40_000;
     private static final int FARTHER_STORES = 3;
@@ -182,21 +185,24 @@ public class ShoppingRecommendationService {
             );
         }
 
-        List<Long> blockingItemIds = shoppingList.items().stream()
+        List<String> blockingNames = shoppingList.items().stream()
                 .filter(item -> item.matchingRule()
                         == ShoppingItemRule.EXACT_PRODUCT)
                 .filter(item -> item.matchingStatus()
                         == ShoppingItemMatchingStatus.PENDING
                         || item.matchingStatus()
                         == ShoppingItemMatchingStatus.NEEDS_CONFIRMATION)
-                .map(ShoppingListItemResponse::id)
+                .map(ShoppingListItemResponse::name)
                 .toList();
 
-        if (!blockingItemIds.isEmpty()) {
+        // Names, not ids: the shopper reads this (temeljni test 11.12.2026).
+        if (!blockingNames.isEmpty()) {
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Potvrdite važne stavke pre optimizacije: "
-                            + blockingItemIds
+                            + String.join(", ", blockingNames.stream().limit(5).toList())
+                            + (blockingNames.size() > 5 ? " i još " + (blockingNames.size() - 5) : "")
+                            + "."
             );
         }
 
@@ -243,7 +249,7 @@ public class ShoppingRecommendationService {
         // little more than the larger half and saves the whole smaller one.
         List<StoreShoppingOfferRepository.PriceListEntry> priceListEntries =
                 includeUnlocated
-                        ? offerRepository.findPriceListEntriesWithoutLocation(market.id())
+                        ? offerRepository.findPriceListEntriesWithoutLocation(market.id(), latitude, longitude)
                         : List.of();
 
         Map<String, List<Long>> storesByChain = new LinkedHashMap<>();
@@ -526,6 +532,20 @@ public class ShoppingRecommendationService {
             Long listId,
             LocalDate requestedDate
     ) {
+        return unlocatedPriceOptions(listId, requestedDate, null, null);
+    }
+
+    /**
+     * {@link #unlocatedPriceOptions(Long, LocalDate)}, with the shopper's
+     * position when the client sends it: a chain whose list is for a far
+     * town then comes last (temeljni test 11.12.2026).
+     */
+    public List<UnlocatedPriceOption> unlocatedPriceOptions(
+            Long listId,
+            LocalDate requestedDate,
+            Double latitude,
+            Double longitude
+    ) {
         ShoppingListResponse shoppingList = shoppingListRepository
                 .findById(listId)
                 .orElseThrow(() -> new ResponseStatusException(
@@ -544,7 +564,7 @@ public class ShoppingRecommendationService {
         }
 
         List<StoreShoppingOfferRepository.PriceListEntry> priceListEntries =
-                offerRepository.findPriceListEntriesWithoutLocation(market.id());
+                offerRepository.findPriceListEntriesWithoutLocation(market.id(), latitude, longitude);
         Map<String, List<Long>> storesByChain = new LinkedHashMap<>();
         priceListEntries.forEach(entry -> storesByChain
                 .computeIfAbsent(entry.retailerCode(), code -> new ArrayList<>())
@@ -702,6 +722,17 @@ public class ShoppingRecommendationService {
 
             StoreShoppingOfferRepository.PriceListEntry first =
                     comparable.getFirst().entry();
+            // The nearest of its lists, where we know the town: the shopper
+            // could go there.
+            StoreShoppingOfferRepository.PriceListEntry nearest = comparable.stream()
+                    .map(PricedList::entry)
+                    .filter(entry -> entry.distanceMeters() != null)
+                    .min(Comparator.comparingDouble(StoreShoppingOfferRepository.PriceListEntry::distanceMeters))
+                    .orElse(null);
+            String place = nearest != null ? nearest.place()
+                    : comparable.stream().map(priced -> priced.entry().place())
+                            .filter(java.util.Objects::nonNull).findFirst().orElse(null);
+            Double distance = nearest == null ? null : nearest.distanceMeters();
 
             options.add(new UnlocatedPriceOption(
                     first.retailerCode(),
@@ -719,16 +750,26 @@ public class ShoppingRecommendationService {
                                             "različitih cenovnika")
                                     + ". Ne znamo koji"
                                     + " važi za prodavnicu kod tebe."
+                            : place != null
+                            ? "Ovaj lanac ne objavljuje adrese objekata. Cenovnik je za mesto "
+                                    + place
+                                    + (distance == null ? "." : ", oko " + Math.round(distance / 1000) + " km od tebe.")
                             : "Ovaj lanac ne objavljuje adrese objekata, pa ne"
                                     + " možemo da ti kažemo u koju prodavnicu"
-                                    + " da odeš niti koliko je daleko."
+                                    + " da odeš niti koliko je daleko.",
+                    place,
+                    distance == null ? null : Math.round(distance / 100) / 10.0
             ));
         }
 
         // A cheap basket of three items is no answer for a list of twenty:
         // the chains that cover the most come first, then the cheaper one.
+        // A chain whose list is for a town far away is no answer either: it
+        // comes after every one the shopper could reach.
         options.sort(Comparator
-                .comparingInt(UnlocatedPriceOption::coveredItems).reversed()
+                .comparing((UnlocatedPriceOption option) -> option.distanceKm() != null
+                        && option.distanceKm() > FAR_PRICE_LIST_KM)
+                .thenComparing(Comparator.comparingInt(UnlocatedPriceOption::coveredItems).reversed())
                 .thenComparing(UnlocatedPriceOption::lowestBasketCost));
 
         return List.copyOf(options);

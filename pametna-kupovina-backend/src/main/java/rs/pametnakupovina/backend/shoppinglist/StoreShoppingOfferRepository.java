@@ -44,7 +44,22 @@ public class StoreShoppingOfferRepository {
                         -- times, 5.7 s of a 6.5 s query. An item with an intent
                         -- starts from the products of its types. The offer below
                         -- still checks every condition.
-                        WITH candidate AS MATERIALIZED (
+                        WITH variant_rule AS MATERIALIZED (
+                            -- Words of a variant a plain line does not want
+                            -- (V177): per chain, from its market or language.
+                            SELECT chain.id AS retailer_id,
+                                   rule.name_pattern
+                            FROM app.retailer AS chain
+                            JOIN app.market AS market ON market.id = chain.market_id
+                            JOIN app.variant_name_rule AS rule
+                              ON rule.active
+                             AND (rule.market_id = market.id
+                                  OR (rule.market_id IS NULL AND rule.language = market.default_language))
+                            WHERE chain.id IN (
+                                SELECT plan_store.retailer_id FROM app.store AS plan_store
+                                WHERE plan_store.id IN (:storeIds))
+                        ),
+                        candidate AS MATERIALIZED (
                             SELECT item.id AS item_id,
                                    product.id AS retailer_product_id,
                                    product.retailer_id,
@@ -68,6 +83,20 @@ public class StoreShoppingOfferRepository {
                                      CASE
                                          WHEN requested_intent.uncommon_name_pattern IS NOT NULL
                                           AND product.normalized_name ~ requested_intent.uncommon_name_pattern
+                                             THEN 1
+                                         -- A variant the line does not name:
+                                         -- "coca cola" before Coca Cola Lime,
+                                         -- "nutella" before Nutella Biscuits
+                                         -- (V177).
+                                         WHEN item.matching_rule = 'FLEXIBLE_CATEGORY'
+                                          AND EXISTS (
+                                              SELECT 1
+                                              FROM variant_rule
+                                              WHERE variant_rule.retailer_id = product.retailer_id
+                                                AND product.normalized_name ~ variant_rule.name_pattern
+                                                AND COALESCE(item.flexible_category_normalized, '')
+                                                    !~ variant_rule.name_pattern
+                                          )
                                              THEN 1
                                          ELSE 0
                                      END AS uncommon_rank,
@@ -183,6 +212,24 @@ public class StoreShoppingOfferRepository {
                                          ) THEN 0
                                          ELSE 2
                                      END AS size_rank,
+                                     -- A line with no amount and a kind with no
+                                     -- usual size: the pack's own size, to tell a
+                                     -- 15 g honey sachet from a jar (usual_size).
+                                     CASE
+                                         WHEN item.matching_rule = 'FLEXIBLE_CATEGORY'
+                                          AND item.target_quantity IS NULL
+                                          AND item.min_package_quantity IS NULL
+                                          AND item.max_package_quantity IS NULL
+                                          AND requested_intent.default_min_package_quantity IS NULL
+                                          AND requested_intent.default_max_package_quantity IS NULL
+                                          AND requested_intent.default_base_unit IS NULL
+                                          AND requested_intent.weighed_out IS NOT TRUE
+                                          AND NOT pack.by_the_kilogram
+                                          AND pack.one_size > 0
+                                          AND pack.one_unit IS NOT NULL
+                                             THEN pack.one_size
+                                     END AS free_size,
+                                     pack.one_unit AS free_unit,
                                      -- Thirteen 16 g sachets for "kafa 200 g" cost more
                                      -- than the shelf price says: every pack beyond
                                      -- three, or beyond the count asked for, weighs 5%
@@ -446,6 +493,20 @@ public class StoreShoppingOfferRepository {
                                          WHEN requested_intent.uncommon_name_pattern IS NOT NULL
                                           AND product.normalized_name ~ requested_intent.uncommon_name_pattern
                                              THEN 1
+                                         -- A variant the line does not name:
+                                         -- "coca cola" before Coca Cola Lime,
+                                         -- "nutella" before Nutella Biscuits
+                                         -- (V177).
+                                         WHEN item.matching_rule = 'FLEXIBLE_CATEGORY'
+                                          AND EXISTS (
+                                              SELECT 1
+                                              FROM variant_rule
+                                              WHERE variant_rule.retailer_id = product.retailer_id
+                                                AND product.normalized_name ~ variant_rule.name_pattern
+                                                AND COALESCE(item.flexible_category_normalized, '')
+                                                    !~ variant_rule.name_pattern
+                                          )
+                                             THEN 1
                                          ELSE 0
                                      END AS uncommon_rank,
                                      -- What the line asks for beyond the kind:
@@ -560,6 +621,24 @@ public class StoreShoppingOfferRepository {
                                          ) THEN 0
                                          ELSE 2
                                      END AS size_rank,
+                                     -- A line with no amount and a kind with no
+                                     -- usual size: the pack's own size, to tell a
+                                     -- 15 g honey sachet from a jar (usual_size).
+                                     CASE
+                                         WHEN item.matching_rule = 'FLEXIBLE_CATEGORY'
+                                          AND item.target_quantity IS NULL
+                                          AND item.min_package_quantity IS NULL
+                                          AND item.max_package_quantity IS NULL
+                                          AND requested_intent.default_min_package_quantity IS NULL
+                                          AND requested_intent.default_max_package_quantity IS NULL
+                                          AND requested_intent.default_base_unit IS NULL
+                                          AND requested_intent.weighed_out IS NOT TRUE
+                                          AND NOT pack.by_the_kilogram
+                                          AND pack.one_size > 0
+                                          AND pack.one_unit IS NOT NULL
+                                             THEN pack.one_size
+                                     END AS free_size,
+                                     pack.one_unit AS free_unit,
                                      -- Thirteen 16 g sachets for "kafa 200 g" cost more
                                      -- than the shelf price says: every pack beyond
                                      -- three, or beyond the count asked for, weighs 5%
@@ -1090,6 +1169,22 @@ public class StoreShoppingOfferRepository {
                         -- Asked once per candidate, not again in every shop;
                         -- almost never true, and looking was 1.1 s of a 4.6 s
                         -- plan on the server.
+                        -- The middle size of a line's packs, where neither
+                        -- the line nor its kind says a size: "med" is a jar
+                        -- and "rakija" a bottle, not the 15 g sachet or the
+                        -- 0,04 l miniature that cost least (test 11.12.2026).
+                        -- The lower middle of all the line's candidates in
+                        -- the chains asked; PlanCandidateFinder.usualSizes
+                        -- reads the same.
+                        usual_size AS MATERIALIZED (
+                            SELECT candidate.item_id,
+                                   candidate.free_unit,
+                                   PERCENTILE_DISC(0.5) WITHIN GROUP (ORDER BY candidate.free_size)
+                                       AS middle_size
+                            FROM candidate
+                            WHERE candidate.free_size IS NOT NULL
+                            GROUP BY candidate.item_id, candidate.free_unit
+                        ),
                         candidate_row AS MATERIALIZED (
                             SELECT candidate.item_id,
                                    candidate.retailer_id,
@@ -1103,7 +1198,18 @@ public class StoreShoppingOfferRepository {
                                    candidate.wanted_rank,
                                    candidate.loose_rank,
                                    candidate.oversize_rank,
-                                   candidate.size_rank,
+                                   -- A pack under a third of the middle size is
+                                   -- the wrong size, as one the kind rules out.
+                                   CASE
+                                       WHEN candidate.free_size * 3 < (
+                                           SELECT usual_size.middle_size
+                                           FROM usual_size
+                                           WHERE usual_size.item_id = candidate.item_id
+                                             AND usual_size.free_unit = candidate.free_unit
+                                       )
+                                           THEN 2
+                                       ELSE candidate.size_rank
+                                   END AS size_rank,
                                    candidate.pack_weight,
                                    candidate.bought_rank,
                                    candidate.typical_price,
@@ -1551,7 +1657,10 @@ public class StoreShoppingOfferRepository {
                                format.name AS store_format_name,
                                store.name AS store_name,
                                store.address,
-                               store.city,
+                               -- A city that is only the country ("Srbija" for every IDEA,
+                               -- whose locator gives none) says nothing (test 11.12.2026).
+                               NULLIF(BTRIM(store.city), (SELECT store_market.name FROM app.market AS store_market
+                                                           WHERE store_market.id = retailer.market_id)) AS city,
                                ST_Y(store.location::geometry) AS latitude,
                                ST_X(store.location::geometry) AS longitude,
                                priced.item_id,
@@ -2407,11 +2516,56 @@ public class StoreShoppingOfferRepository {
 
     /** Published price lists that no shop location could be attached to. */
     public List<PriceListEntry> findPriceListEntriesWithoutLocation(int marketId) {
+        return findPriceListEntriesWithoutLocation(marketId, null, null);
+    }
+
+    /**
+     * The price lists of chains without shop addresses, each with the town
+     * it is for where we can tell (the shop's city, or a town of the market's
+     * located shops that the chain's or list's name says) and, with the
+     * shopper's position, how far the middle of that town's known shops is.
+     * "Cash &amp; Carry Plus Kula" topped a Belgrade shopper's comparison
+     * (temeljni test 11.12.2026).
+     */
+    public List<PriceListEntry> findPriceListEntriesWithoutLocation(
+            int marketId,
+            Double latitude,
+            Double longitude
+    ) {
         return jdbcClient.sql("""
+                        WITH town AS MATERIALIZED (
+                            SELECT LOWER(BTRIM(located.city)) AS town_key,
+                                   MIN(BTRIM(located.city)) AS town_name,
+                                   ST_Centroid(ST_Collect(located.location::geometry))::geography AS middle
+                            FROM app.store AS located
+                            JOIN app.retailer AS located_chain
+                              ON located_chain.id = located.retailer_id
+                            JOIN app.market AS located_market
+                              ON located_market.id = located_chain.market_id
+                            WHERE located.active = TRUE
+                              -- "Srbija" is no town.
+                              AND LOWER(BTRIM(located.city)) <> LOWER(located_market.name)
+                              AND located.location IS NOT NULL
+                              AND located_chain.market_id = :marketId
+                              AND NULLIF(BTRIM(located.city), '') IS NOT NULL
+                              AND LENGTH(BTRIM(located.city)) >= 3
+                            GROUP BY LOWER(BTRIM(located.city))
+                        )
                         SELECT store.id AS store_id,
                                retailer.code AS retailer_code,
                                retailer.name AS retailer_name,
-                               store.name AS label
+                               store.name AS label,
+                               place.town_name AS place,
+                               CASE
+                                   WHEN CAST(:latitude AS DOUBLE PRECISION) IS NULL
+                                     OR CAST(:longitude AS DOUBLE PRECISION) IS NULL
+                                       THEN NULL
+                                   ELSE ST_Distance(
+                                       place.middle,
+                                       ST_SetSRID(ST_MakePoint(
+                                           CAST(:longitude AS DOUBLE PRECISION),
+                                           CAST(:latitude AS DOUBLE PRECISION)), 4326)::geography)
+                               END AS distance_meters
                         FROM app.store AS store
                         JOIN app.retailer AS retailer
                           ON retailer.id = store.retailer_id
@@ -2420,17 +2574,32 @@ public class StoreShoppingOfferRepository {
                          AND mapping.store_external_code = store.external_code
                          AND mapping.active = TRUE
                          AND mapping.verification_status = 'VERIFIED'
+                        LEFT JOIN LATERAL (
+                            SELECT town.town_name, town.middle
+                            FROM town
+                            WHERE town.town_key = LOWER(BTRIM(store.city))
+                               OR (NULLIF(BTRIM(store.city), '') IS NULL
+                                   AND (' ' || LOWER(retailer.name) || ' ' || LOWER(store.name) || ' ')
+                                       LIKE '% ' || town.town_key || ' %')
+                            ORDER BY (town.town_key = LOWER(BTRIM(store.city))) DESC NULLS LAST,
+                                     LENGTH(town.town_key) DESC
+                            LIMIT 1
+                        ) AS place ON TRUE
                         WHERE store.active = TRUE
                           AND store.location IS NULL
                           AND retailer.market_id = :marketId
                         ORDER BY retailer.code, store.name
                         """)
                 .param("marketId", marketId)
+                .param("latitude", latitude)
+                .param("longitude", longitude)
                 .query((resultSet, rowNumber) -> new PriceListEntry(
                         resultSet.getLong("store_id"),
                         resultSet.getString("retailer_code"),
                         resultSet.getString("retailer_name"),
-                        resultSet.getString("label")
+                        resultSet.getString("label"),
+                        resultSet.getString("place"),
+                        resultSet.getObject("distance_meters", Double.class)
                 ))
                 .list();
     }
@@ -2439,7 +2608,12 @@ public class StoreShoppingOfferRepository {
             Long storeId,
             String retailerCode,
             String retailerName,
-            String label
+            String label,
+            String place,
+            Double distanceMeters
     ) {
+        public PriceListEntry(Long storeId, String retailerCode, String retailerName, String label) {
+            this(storeId, retailerCode, retailerName, label, null, null);
+        }
     }
 }
