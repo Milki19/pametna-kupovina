@@ -82,7 +82,30 @@ fun LoyaltyCardsScreen(
     var name by rememberSaveable { mutableStateOf("") }
     var number by rememberSaveable { mutableStateOf("") }
     var format by rememberSaveable { mutableStateOf("CODE_128") }
+    var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
     val entrance = rememberEntrance()
+
+    // Brisanje kartice traži potvrdu: briše se sa naloga, pa i sa drugih telefona.
+    state.cards.firstOrNull { it.id == deleting }?.let { card ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text(stringResource(R.string.loyalty_delete_confirm_title, card.name)) },
+            text = { Text(stringResource(R.string.loyalty_delete_confirm_text)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.remove(card.id)
+                        deleting = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("card-delete-confirm")
+                ) { Text(stringResource(R.string.loyalty_delete)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) { Text(stringResource(R.string.loyalty_cancel)) }
+            }
+        )
+    }
 
     if (adding) {
         AlertDialog(
@@ -104,6 +127,9 @@ fun LoyaltyCardsScreen(
                             // Skeniran EAN-13 koji je posle ručno izmenjen više nije EAN-13:
                             // oblik se vraća na crtični kod koji prima bilo koji broj.
                             if (format == "EAN_13" && !isValidEan13(it.trim())) format = "CODE_128"
+                            // Ukucanih 13 cifara sa ispravnom kontrolnom cifrom je EAN-13, kao na kartici
+                            // (test 11.12.2026: čitalo se kao CODE_128).
+                            else if (format == "CODE_128" && isValidEan13(it.trim())) format = "EAN_13"
                         },
                         label = { Text(stringResource(R.string.loyalty_number)) },
                         singleLine = true,
@@ -205,7 +231,7 @@ fun LoyaltyCardsScreen(
                     tone = CardTones[index % CardTones.size],
                     open = state.shown?.id == card.id,
                     onToggle = { viewModel.show(card.takeUnless { state.shown?.id == card.id }) },
-                    onDelete = { viewModel.remove(card.id) },
+                    onDelete = { deleting = card.id },
                     modifier = Modifier.enter(entrance, index + 1)
                 )
             }

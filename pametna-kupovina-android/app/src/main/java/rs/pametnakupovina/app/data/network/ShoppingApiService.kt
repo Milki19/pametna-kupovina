@@ -255,7 +255,9 @@ interface ShoppingApiService {
     @GET("api/v1/shopping-lists/{listId}/recommendations/unlocated-price-options")
     suspend fun getUnlocatedPriceOptions(
         @Path("listId") listId: Long,
-        @Query("date") date: String? = null
+        @Query("date") date: String? = null,
+        @Query("latitude") latitude: Double? = null,
+        @Query("longitude") longitude: Double? = null
     ): List<UnlocatedPriceOptionDto>
 
     @POST("api/v1/products/{canonicalProductId}/reports")

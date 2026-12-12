@@ -170,7 +170,10 @@ data class ProductRetailerAvailabilityDto(
     // i do kada traje. Stariji server ovo ne šalje.
     val saleRegularPrice: Double? = null,
     val discountPercent: Int? = null,
-    val saleEndDate: String? = null
+    val saleEndDate: String? = null,
+    // Lanac ima radnju u krugu od 20 km od mesta pretrage; null bez mesta.
+    val nearestStoreMeters: Double? = null,
+    val nearby: Boolean? = null
 )
 
 @Serializable
@@ -781,7 +784,10 @@ data class UnlocatedPriceOptionDto(
     val lowestBasketCost: Double,
     val highestBasketCost: Double,
     val priceListCount: Int,
-    val caveat: String
+    val caveat: String,
+    // Mesto za koje je cenovnik, kad ga znamo, i koliko je daleko (km).
+    val place: String? = null,
+    val distanceKm: Double? = null
 )
 
 @Serializable

@@ -53,6 +53,8 @@
     <string name="loyalty_title">Lojalti kartice</string>
     <string name="loyalty_cashier_hint">Ako kod ne prolazi, kasirka može da ukuca broj.</string>
     <string name="loyalty_delete">Obriši karticu</string>
+    <string name="loyalty_delete_confirm_title">Obrisati karticu „%1$s“?</string>
+    <string name="loyalty_delete_confirm_text">Kartica se briše sa naloga, pa i sa tvojih drugih telefona.</string>
     <string name="loyalty_new_card">Nova kartica</string>
     <string name="loyalty_name">Naziv</string>
     <string name="loyalty_number">Broj sa kartice</string>

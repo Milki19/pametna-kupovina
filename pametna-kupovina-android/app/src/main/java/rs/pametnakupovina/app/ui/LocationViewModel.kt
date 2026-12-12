@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import rs.pametnakupovina.app.location.Coordinates
 import rs.pametnakupovina.app.location.FusedLocationProvider
+import rs.pametnakupovina.app.data.preferences.SavedOrigin
 import rs.pametnakupovina.app.data.preferences.TravelModeStore
 import rs.pametnakupovina.app.R
 import rs.pametnakupovina.app.text.UiText
@@ -42,6 +43,26 @@ class LocationViewModel @Inject constructor(
 
     val walking: StateFlow<Boolean> = travelModes.walking
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    init {
+        // Prošla polazna tačka čeka spremna; nova adresa ili trenutna lokacija je zamenjuju.
+        viewModelScope.launch {
+            val saved = travelModes.lastOrigin() ?: return@launch
+            _uiState.update { state ->
+                if (state.coordinates != null || state.isResolving) state
+                else LocationUiState(
+                    coordinates = Coordinates(saved.latitude, saved.longitude),
+                    label = saved.label,
+                    message = uiText(R.string.location_last_used)
+                )
+            }
+        }
+    }
+
+    /** Pamti polaznu tačku kad se računanje pokrene. */
+    fun remember(latitude: Double, longitude: Double, label: String?) {
+        viewModelScope.launch { travelModes.rememberOrigin(SavedOrigin(latitude, longitude, label)) }
+    }
 
     fun setWalking(walking: Boolean) {
         viewModelScope.launch { travelModes.setWalking(walking) }

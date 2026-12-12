@@ -33,6 +33,11 @@
         <item quantity="one">%d chain</item>
         <item quantity="other">%d chains</item>
     </plurals>
+    <!-- One chain's same price in several kinds of its shops, shown once. -->
+    <plurals name="product_scope_formats">
+        <item quantity="one">%d kind of shop</item>
+        <item quantity="other">%d kinds of shop</item>
+    </plurals>
     <string name="product_watch_title">Tell me when it gets cheaper</string>
     <string name="product_watch_subtitle">I check once a day</string>
     <!-- A chain's own per-unit price, shown when the size is unknown. -->
@@ -80,6 +85,8 @@
     <string name="picker_change_selection">Change selection</string>
     <string name="picker_recorded_at">Seen at: %1$s</string>
     <string name="picker_no_current_price">No current price</string>
+    <!-- A chain with no shop within 20 km of the place searched from. -->
+    <string name="picker_far">%1$s · far</string>
     <string name="picker_check_price">check price</string>
     <string name="picker_price_from">from %1$s</string>
     <plurals name="picker_more_chains">

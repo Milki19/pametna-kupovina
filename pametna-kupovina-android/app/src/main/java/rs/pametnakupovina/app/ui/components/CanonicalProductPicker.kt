@@ -451,8 +451,15 @@ private fun ProductPriceSummary(
     }
     // A chain whose every price is to be checked goes last however cheap it
     // looks, and says so where the price list's date would be.
+    // Pa lanci bez radnje u blizini i stari cenovnici: jeftinije u Kuli ili
+    // Novoj Pazovi ne pomaže kupcu u Beogradu (test 11.12.2026).
     val offers = product.availability.sortedWith(
-        compareBy({ it.priceNeedsCheck }, { it.minimumEffectivePrice ?: Double.MAX_VALUE })
+        compareBy(
+            { it.priceNeedsCheck },
+            { it.nearby == false },
+            { staleList(it.latestPriceDate) },
+            { it.minimumEffectivePrice ?: Double.MAX_VALUE }
+        )
     )
     val shown = if (showAll) offers else shortList(offers)
     BoxWithConstraints {
@@ -464,7 +471,8 @@ private fun ProductPriceSummary(
                 val discount = offer.discountPercent.takeUnless { offer.priceNeedsCheck }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        offer.retailerName,
+                        if (offer.nearby == false) stringResource(R.string.picker_far, offer.retailerName)
+                        else offer.retailerName,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -550,3 +558,8 @@ internal fun shortList(
 }
 
 private fun ProductRetailerAvailabilityDto.onSaleHere() = discountPercent != null && !priceNeedsCheck
+
+/** Cenovnik stariji od dve nedelje: lanac ga nije osvežio. */
+internal fun staleList(date: String?): Boolean = runCatching {
+    java.time.LocalDate.parse(date).isBefore(java.time.LocalDate.now().minusDays(14))
+}.getOrDefault(false)

@@ -34,6 +34,12 @@
         <item quantity="few">%d lanca</item>
         <item quantity="other">%d lanaca</item>
     </plurals>
+    <!-- One chain's same price in several kinds of its shops, shown once. -->
+    <plurals name="product_scope_formats">
+        <item quantity="one">%d vrsta radnji</item>
+        <item quantity="few">%d vrste radnji</item>
+        <item quantity="other">%d vrsta radnji</item>
+    </plurals>
     <string name="product_watch_title">Javi mi kad pojeftini</string>
     <string name="product_watch_subtitle">Proveravam jednom dnevno</string>
     <!-- A chain's own per-unit price, shown when the size is unknown. -->
@@ -82,6 +88,8 @@
     <string name="picker_change_selection">Promeni izbor</string>
     <string name="picker_recorded_at">Zabeležen kod: %1$s</string>
     <string name="picker_no_current_price">Nemamo aktuelnu cenu</string>
+    <!-- A chain with no shop within 20 km of the place searched from. -->
+    <string name="picker_far">%1$s · daleko</string>
     <string name="picker_check_price">proveri cenu</string>
     <string name="picker_price_from">od %1$s</string>
     <plurals name="picker_more_chains">

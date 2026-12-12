@@ -1217,6 +1217,16 @@ internal fun UnlocatedOptionsSection(
                                 StatusPill(stringResource(R.string.rec_cheaper_basket), StatusTone.SAVING)
                             }
                         }
+                        // Mesto cenovnika: daleki lanac (Kula za kupca iz Beograda) server stavlja na kraj.
+                        option.place?.let { place ->
+                            Text(
+                                option.distanceKm?.let {
+                                    stringResource(R.string.rec_unlocated_place_far, place, kotlin.math.round(it).toInt())
+                                } ?: stringResource(R.string.rec_unlocated_place, place),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         // Ista rečenica za svaki lanac stoji jednom, gore; ovde samo ono što je samo njegovo.
                         if (option.priceListCount > 1) {
                             Text(

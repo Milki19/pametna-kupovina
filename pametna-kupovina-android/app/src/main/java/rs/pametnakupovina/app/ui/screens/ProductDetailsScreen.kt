@@ -222,9 +222,14 @@ private fun ProductDetailsContent(
     watching: Boolean,
     onWatch: (Boolean) -> Unit
 ) {
-    val offers = product.offers.sortedWith(
+    // Isti lanac, ista cena istog dana u više formata radnji (IDEA, Roda,
+    // Mercator) je jedna ponuda, ne tri reda (test 11.12.2026).
+    val formats = product.offers.groupingBy(::offerKey).eachCount()
+    val offers = product.offers.distinctBy(::offerKey).sortedWith(
         compareBy({ it.priceNeedsCheck }, { it.priceStale }, { isCaseOf(it, product) }, { it.effectivePrice })
     )
+    val changeFormats = product.priceHistory.groupingBy(::changeKey).eachCount()
+    val history = product.priceHistory.distinctBy(::changeKey)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -260,16 +265,17 @@ private fun ProductDetailsContent(
                         offer,
                         product = product,
                         cheapest = cheapest,
-                        caseOf = product.packageCount.takeIf { isCaseOf(offer, product) }
+                        caseOf = product.packageCount.takeIf { isCaseOf(offer, product) },
+                        formats = formats[offerKey(offer)] ?: 1
                     )
                 }
             }
         }
 
-        if (product.priceHistory.isNotEmpty()) {
+        if (history.isNotEmpty()) {
             item(key = "history-header") { SectionHeader(stringResource(R.string.product_price_history)) }
             item(key = "history") {
-                GroupedRows(product.priceHistory) { _, point -> PriceHistoryRow(point) }
+                GroupedRows(history) { _, point -> PriceHistoryRow(point, (changeFormats[changeKey(point)] ?: 1) > 1) }
             }
         }
     }
@@ -299,7 +305,8 @@ private fun OfferRow(
     offer: CanonicalProductOfferDto,
     product: CanonicalProductDetailsDto,
     cheapest: Boolean,
-    caseOf: Int? = null
+    caseOf: Int? = null,
+    formats: Int = 1
 ) {
     // Sa najkrupnijim slovima kolona sa lancem bila bi reč po reč: tada
     // cena ide ispod, a slovo lanca otpada.
@@ -331,7 +338,12 @@ private fun OfferRow(
         ) {
             Text(offer.retailerName, style = MaterialTheme.typography.titleMedium)
             Text(
-                stringResource(R.string.product_offer_scope_and_date, offerScope(offer), shortDate(offer.priceDate)),
+                stringResource(
+                    R.string.product_offer_scope_and_date,
+                    if (formats > 1) pluralStringResource(R.plurals.product_scope_formats, formats, formats)
+                    else offerScope(offer),
+                    shortDate(offer.priceDate)
+                ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -384,7 +396,7 @@ private fun OfferRow(
 }
 
 @Composable
-private fun PriceHistoryRow(point: CanonicalProductPricePointDto) {
+private fun PriceHistoryRow(point: CanonicalProductPricePointDto, severalFormats: Boolean = false) {
     Row(
         modifier = Modifier.padding(horizontal = AppSpacing.lg, vertical = AppSpacing.md),
         verticalAlignment = Alignment.CenterVertically
@@ -392,7 +404,8 @@ private fun PriceHistoryRow(point: CanonicalProductPricePointDto) {
         Column(modifier = Modifier.weight(1f)) {
             Text(point.retailerName, style = MaterialTheme.typography.bodyLarge)
             Text(
-                listOfNotNull(date(point.priceDate), point.storeName, point.storeFormatName)
+                (listOf(date(point.priceDate)) +
+                    if (severalFormats) emptyList() else listOfNotNull(point.storeName, point.storeFormatName))
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -595,3 +608,14 @@ private fun offerScope(offer: CanonicalProductOfferDto): String = when (offer.pr
     )
     else -> stringResource(R.string.product_scope_all_stores)
 }
+
+/** Ista ponuda lanca u više formata radnji: isti dan, ista cena, isto pakovanje. */
+private fun offerKey(offer: CanonicalProductOfferDto) = listOf(
+    offer.retailerName, offer.effectivePrice, offer.regularPrice, offer.priceDate, offer.priceNeedsCheck,
+    offer.priceStale, offer.packageCount, offer.saleEndDate
+)
+
+/** Ista promena cene lanca, zapisana za svaki format radnji. */
+private fun changeKey(point: CanonicalProductPricePointDto) = listOf(
+    point.retailerName, point.priceDate, point.previousEffectivePrice, point.effectivePrice
+)

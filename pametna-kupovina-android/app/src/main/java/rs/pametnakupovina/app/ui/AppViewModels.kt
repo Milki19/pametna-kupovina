@@ -65,7 +65,8 @@ data class ShoppingListUiState(
 class ShoppingListViewModel @Inject constructor(
     private val repository: ShoppingRepository,
     private val syncScheduler: SyncScheduler,
-    private val household: HouseholdRepository
+    private val household: HouseholdRepository,
+    private val network: rs.pametnakupovina.app.sync.NetworkMonitor
 ) : ViewModel() {
 
     /** Ukućani koji su sada u kupovini (bez ovog telefona). */
@@ -111,6 +112,21 @@ class ShoppingListViewModel @Inject constructor(
                 // Ko god da pošalje nalepljeno (ovaj ekran, ponovni pokušaj ili
                 // worker), poruka i oznaka „Nije prepoznato" stižu kad server odgovori.
                 showPastedReading()
+            }
+        }
+        // Mreža se vratila: izmene odmah idu na server i natpis „Bez mreže“ nestaje.
+        viewModelScope.launch {
+            network.online.collect { online ->
+                if (online && _uiState.value.isOffline) {
+                    try {
+                        repository.synchronizeAndRefresh()
+                        _uiState.update { it.copy(isOffline = false) }
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (_: Exception) {
+                        syncScheduler.enqueue()
+                    }
+                }
             }
         }
         refresh()
@@ -615,7 +631,7 @@ class RecommendationViewModel @Inject constructor(
                         walking = travelModes.isWalking(), radiusMeters = nearOnlyRadius()),
                     nearOnly = nearOnlyRadius() != null
                 )
-                loadUnlocated()
+                loadUnlocated(latitude, longitude)
             } catch (error: kotlinx.coroutines.CancellationException) { throw error }
             catch (error: Exception) {
                 _uiState.value = RecommendationUiState(
@@ -638,7 +654,7 @@ class RecommendationViewModel @Inject constructor(
                 val result = repository.getRecommendations(listId, latitude, longitude,
                     walking = travelModes.isWalking(), radiusMeters = nearOnlyRadius())
                 _uiState.value=RecommendationUiState(result=result, nearOnly = nearOnlyRadius() != null)
-                loadUnlocated()
+                loadUnlocated(latitude, longitude)
                 onDone(null)
             } catch(error: kotlinx.coroutines.CancellationException) { throw error }
             catch(error: Exception) {
@@ -705,7 +721,7 @@ class RecommendationViewModel @Inject constructor(
                     )
                 )
             }
-            loadUnlocated()
+            loadUnlocated(latitude, longitude)
         }
     }
 
@@ -713,11 +729,11 @@ class RecommendationViewModel @Inject constructor(
      * Lanci bez adresa stižu posle plana: najveći su deo računanja, a samo
      * se porede. Ako ne stignu, plan ostaje bez tog odeljka.
      */
-    private fun loadUnlocated() {
+    private fun loadUnlocated(latitude: Double? = null, longitude: Double? = null) {
         val result = _uiState.value.result ?: return
         viewModelScope.launch {
             val options = try {
-                repository.getUnlocatedPriceOptions(result.listId, result.requestedDate)
+                repository.getUnlocatedPriceOptions(result.listId, result.requestedDate, latitude, longitude)
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -736,6 +752,9 @@ class RecommendationViewModel @Inject constructor(
  * nothing more specific is known.
  */
 internal fun Throwable.toUserMessage(@StringRes fallback: Int): UiText = when (this) {
+    // Bez mreže kažemo to, ne „nije dostupno“ (test 11.12.2026); spor server ostaje opšta poruka.
+    is java.net.UnknownHostException, is java.net.ConnectException, is java.net.NoRouteToHostException ->
+        uiText(R.string.error_offline)
     is IOException -> uiText(fallback)
     is UserFacingException -> text
     is HttpException -> serverMessage()?.takeIf { code() == 400 || code() == 422 }?.asUiText() ?: when (code()) {

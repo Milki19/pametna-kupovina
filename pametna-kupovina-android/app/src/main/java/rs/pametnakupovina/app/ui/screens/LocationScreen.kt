@@ -114,7 +114,10 @@ fun LocationScreen(
                     text = stringResource(R.string.location_show_recommendations),
                     enabled = point != null && !state.isResolving,
                     onClick = {
-                        point?.let { onCalculate(it.latitude, it.longitude, state.label) }
+                        point?.let {
+                            viewModel.remember(it.latitude, it.longitude, state.label)
+                            onCalculate(it.latitude, it.longitude, state.label)
+                        }
                     }
                 )
             }

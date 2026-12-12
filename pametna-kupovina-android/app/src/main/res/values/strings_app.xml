@@ -177,6 +177,8 @@
     <string name="location_open_location_settings">Otvori podešavanja lokacije</string>
     <string name="location_open_app_permissions">Otvori dozvole aplikacije</string>
     <string name="location_privacy_note">Lokacija služi za ovo računanje i za redosled pretrage. Aplikacija je ne prati u pozadini. Za plan je server ne čuva; za pretragu i Akcije je zaokružena na 1 km, čuva se 5 minuta. Adresu server traži preko OpenStreetMap-a i ne upisuje je.</string>
+    <string name="location_last_used">Polazna tačka od prošlog puta. Promeni je ako si sada negde drugde.</string>
+    <string name="error_offline">Nema veze sa internetom. Proveri mrežu pa probaj ponovo.</string>
     <string name="location_found_current">Lokacija je pronađena. Proveri je i pokreni računanje.</string>
     <string name="location_found_address">Pronađeno: %1$s</string>
     <string name="location_not_found_type_address">Lokacija nije pronađena. Upiši adresu.</string>

@@ -675,8 +675,13 @@ class ShoppingRepository @Inject constructor(
         )
     }
 
-    suspend fun getUnlocatedPriceOptions(listId: Long, date: String): List<UnlocatedPriceOptionDto> =
-        api.getUnlocatedPriceOptions(listId = listId, date = date)
+    suspend fun getUnlocatedPriceOptions(
+        listId: Long,
+        date: String,
+        latitude: Double? = null,
+        longitude: Double? = null
+    ): List<UnlocatedPriceOptionDto> =
+        api.getUnlocatedPriceOptions(listId = listId, date = date, latitude = latitude, longitude = longitude)
 
     private suspend fun ensureActiveList(): Long {
         val existing = clientIdentityStore.getActiveListId()

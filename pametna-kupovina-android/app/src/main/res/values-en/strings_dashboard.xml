@@ -51,6 +51,8 @@
     <string name="loyalty_title">Loyalty cards</string>
     <string name="loyalty_cashier_hint">If the code won\'t scan, the cashier can type in the number.</string>
     <string name="loyalty_delete">Delete card</string>
+    <string name="loyalty_delete_confirm_title">Delete the card “%1$s”?</string>
+    <string name="loyalty_delete_confirm_text">The card is deleted from your account, so from your other phones too.</string>
     <string name="loyalty_new_card">New card</string>
     <string name="loyalty_name">Name</string>
     <string name="loyalty_number">Card number</string>

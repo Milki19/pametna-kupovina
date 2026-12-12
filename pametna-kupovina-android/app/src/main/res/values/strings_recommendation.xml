@@ -130,6 +130,8 @@
     <string name="rec_wrong_product">Pogrešan proizvod</string>
     <string name="rec_wrong_product_question">Označi proizvod za „%1$s“ kao pogrešan i izaberi drugi?</string>
     <string name="rec_wrong_product_confirm">Izaberi drugi</string>
+    <string name="rec_unlocated_place">Cenovnik za mesto %1$s</string>
+    <string name="rec_unlocated_place_far">Cenovnik za mesto %1$s, oko %2$d km od tebe</string>
     <string name="rec_unlocated_price_lists">%1$d cenovnika, ne znamo koji važi kod tebe</string>
     <string name="rec_unlocated_more">Prikaži još %1$d</string>
     <string name="rec_unlocated_less">Prikaži manje</string>

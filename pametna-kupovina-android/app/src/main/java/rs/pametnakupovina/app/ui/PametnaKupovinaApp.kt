@@ -398,7 +398,13 @@ fun PametnaKupovinaApp(
                     listId = requireNotNull(entry.arguments?.getLong("listId")),
                     location = calculationLocation,
                     originLabel = calculationOriginLabel,
-                    onOpenPurchase = { navController.navigate("purchase/$it") },
+                    onOpenPurchase = {
+                        // Kupovina zamenjuje planiranje: Nazad iz nje vodi na spisak, ne na
+                        // preporuke, gde je jedan tap pravio još jednu kupovinu (test 11.12.2026).
+                        navController.navigate("purchase/$it") {
+                            popUpTo(Route.LIST) { inclusive = false }
+                        }
+                    },
                     onChangeTripCosts = { navController.navigate(Route.TRIP_COSTS) { launchSingleTop = true } },
                     onBack = navController::popBackStack
                 )
